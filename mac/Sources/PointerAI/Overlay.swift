@@ -130,12 +130,25 @@ private let ink = hex(0x1E2124)
 private let ink2 = hex(0x464C53)
 private let ink3 = hex(0x6D7882)
 
+/// Type sizes (KRDS scale; nothing in the bubble is smaller than 14pt).
+private enum Type {
+    static let title: CGFloat = 17  // KRDS body-medium, bold
+    static let body: CGFloat = 15   // KRDS body-small
+    static let small: CGFloat = 14  // KRDS label / detail, the minimum
+}
+
+/// Spacing on KRDS's 4pt scale.
+private enum Space {
+    static let side: CGFloat = 20   // left and right inside the bubble
+    static let item: CGFloat = 12   // between items in a section
+}
+
 /// The question composer. It keeps KRDS's text-input rules (a visible label, placeholder only as an
 /// example, a visible focus state, an error message under the field) in a softer card style:
 /// rounded corners, a faint edge and a light shadow instead of a dark outline.
 private enum Field {
     static let radius: CGFloat = 16
-    static let font: CGFloat = 14
+    static let font: CGFloat = 15
     static let surface = Color.white
     static let placeholder = hex(0x8A949E)
     static let text = hex(0x1E2124)
@@ -193,32 +206,31 @@ struct BubbleView: View {
         let r = inference
         VStack(alignment: .leading, spacing: 0) {
             // Header
-            HStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(kindLabel[r.kind] ?? "Pointer")
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .font(.system(size: Type.small, weight: .semibold))
                     .foregroundColor(.white)
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
                     .background(Capsule().fill(accent))
-                Text(r.title).font(.system(size: 13, weight: .semibold))
+                    .fixedSize()
+                Text(r.title)
+                    .font(.system(size: Type.title, weight: .bold))
+                    .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
-                Button(action: onHistory) {
-                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 12))
-                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    headerButton("clock.arrow.circlepath", label: "지난 답변 보기", action: onHistory)
+                    headerButton("xmark", label: "닫기", action: onClose)
                 }
-                .buttonStyle(.plain).foregroundColor(ink2)
-                .help("지난 답변 보기")
-                .accessibilityLabel("지난 답변 보기")
-                Button(action: onClose) { Text("×").font(.system(size: 14)) }
-                    .buttonStyle(.plain).foregroundColor(ink2)
-                    .accessibilityLabel("닫기")
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(minHeight: 32)
+            .padding(.horizontal, Space.side).padding(.vertical, 14)
             separator
             // Content: the nudge, its suggestions and any follow-up answers
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.item) {
             Text(r.body)
-                .font(.system(size: 13))
-                .lineSpacing(bodyLineGap(13))
+                .font(.system(size: Type.body))
+                .lineSpacing(bodyLineGap(Type.body))
                 .foregroundColor(ink)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(r.suggestions, id: \.self) { s in
@@ -227,24 +239,24 @@ struct BubbleView: View {
                     NSPasteboard.general.setString(s, forType: .string)
                     copied = true
                 } label: {
-                    Text(s).font(.system(size: 13)).lineSpacing(bodyLineGap(13)).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
+                    Text(s).font(.system(size: Type.body)).lineSpacing(bodyLineGap(Type.body)).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.05)))
                 }
                 .buttonStyle(.plain)
             }
             if !hint.isEmpty {
-                Text(hint).font(.system(size: 11)).foregroundColor(ink3)
+                Text(hint).font(.system(size: Type.small)).foregroundColor(ink3)
             }
             conversation
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
+            .padding(.horizontal, Space.side).padding(.top, 20).padding(.bottom, 24)
             // Question
             questionField
-                .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 14)
+                .padding(.horizontal, Space.side).padding(.bottom, 20)
         }
         .foregroundColor(ink)
-        .frame(width: 320, alignment: .leading)
+        .frame(width: 360, alignment: .leading)
         .background(
             ZStack {
                 RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white)
@@ -262,6 +274,20 @@ struct BubbleView: View {
         .onPreferenceChange(SizeKey.self, perform: onResize)
     }
 
+    /// An icon button in the header: same size and baseline as its neighbours, 32pt hit area.
+    private func headerButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(ink2)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
     /// A full-width hairline between the bubble's sections.
     private var separator: some View {
         Rectangle().fill(Color.black.opacity(0.08)).frame(height: 1)
@@ -270,7 +296,7 @@ struct BubbleView: View {
     /// Earlier questions and answers in this bubble.
     @ViewBuilder private var conversation: some View {
         if !turns.isEmpty || pending != nil {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 16) {
                 // The last three exchanges; older ones still go to the server as context.
                 ForEach(Array(turns.suffix(3).enumerated()), id: \.offset) { _, t in
                     turn(question: t.question, answer: Text(t.answer))
@@ -279,19 +305,19 @@ struct BubbleView: View {
                     turn(question: q, answer: Text("답변을 쓰고 있어요…").foregroundColor(ink3))
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, 8)
         }
     }
 
     private func turn(question: String, answer: Text) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(question)
-                .font(.system(size: 12, weight: .semibold))
-                .lineSpacing(bodyLineGap(12))
+                .font(.system(size: Type.small, weight: .semibold))
+                .lineSpacing(bodyLineGap(Type.small))
                 .foregroundColor(ink2)
             answer
-                .font(.system(size: 13))
-                .lineSpacing(bodyLineGap(13))
+                .font(.system(size: Type.body))
+                .lineSpacing(bodyLineGap(Type.body))
                 .foregroundColor(ink)
                 .textSelection(.enabled)
         }
@@ -301,9 +327,9 @@ struct BubbleView: View {
 
     /// KRDS text input: visible label, the field with a send button, and an error line below when sending fails.
     private var questionField: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("더 궁금한 점이 있나요?")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: Type.body, weight: .semibold))
                 .foregroundColor(ink2)
                 .onTapGesture { focused = true } // clicking the label focuses the field
             // A soft card: the question on top, the send button tucked in the bottom-right corner.
@@ -331,9 +357,9 @@ struct BubbleView: View {
                     Spacer()
                     Button(action: send) {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(canSend ? .white : ink3)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 32, height: 32)
                             .background(Circle().fill(canSend ? ink : Color.black.opacity(0.06)))
                             .frame(width: 36, height: 36)
                             .contentShape(Circle())
@@ -344,20 +370,20 @@ struct BubbleView: View {
                     .animation(.easeOut(duration: 0.15), value: canSend)
                 }
             }
-            .padding(.leading, 14).padding(.trailing, 6).padding(.top, 12).padding(.bottom, 6)
+            .padding(.leading, 16).padding(.trailing, 8).padding(.top, 14).padding(.bottom, 8)
             .background(RoundedRectangle(cornerRadius: Field.radius, style: .continuous).fill(Field.surface))
             .overlay(
                 RoundedRectangle(cornerRadius: Field.radius, style: .continuous)
                     .strokeBorder(errorText != nil ? Field.error
-                                  : (focused ? accent.opacity(0.55) : Color.black.opacity(0.07)),
-                                  lineWidth: errorText != nil || focused ? 1.5 : 1)
+                                  : (focused ? accent.opacity(0.45) : Color.black.opacity(0.06)),
+                                  lineWidth: errorText != nil ? 1 : (focused ? 1 : 0.5))
             )
             .shadow(color: hex(0x5B7BB0).opacity(0.12), radius: 10, y: 4)
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             .animation(.easeOut(duration: 0.15), value: focused)
             if let e = errorText {
-                Text(e).font(.system(size: 12)).lineSpacing(bodyLineGap(12)).foregroundColor(Field.error)
+                Text(e).font(.system(size: Type.small)).lineSpacing(bodyLineGap(Type.small)).foregroundColor(Field.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

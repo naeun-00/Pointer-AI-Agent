@@ -38,7 +38,7 @@ final class HistoryWindow {
 
     func open() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 560),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
                              styleMask: [.titled, .closable, .resizable],
                              backing: .buffered, defer: false)
             w.title = "지난 답변"
@@ -70,29 +70,29 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             HStack {
                 Text(store.log.entries.isEmpty ? "아직 기록이 없어요" : "최근 \(store.log.entries.count)개")
-                    .font(.system(size: 12)).foregroundColor(ink3)
+                    .font(.system(size: 14)).foregroundColor(ink3)
                 Spacer()
                 if !store.log.entries.isEmpty {
                     Button("모두 지우기") { confirmClear = true }
-                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundColor(ink2)
+                        .buttonStyle(.plain).font(.system(size: 14, weight: .medium)).foregroundColor(ink2)
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            .padding(.horizontal, 20).padding(.vertical, 12)
             Rectangle().fill(Color.black.opacity(0.08)).frame(height: 1)
             if store.log.entries.isEmpty {
                 Spacer()
                 Text("말풍선이 뜨면 여기에 차례로 쌓여요.\n기록은 이 Mac에만 저장돼요.")
-                    .font(.system(size: 13)).foregroundColor(ink3).multilineTextAlignment(.center)
+                    .font(.system(size: 15)).foregroundColor(ink3).multilineTextAlignment(.center)
                     .lineSpacing(5)
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 16) {
                         ForEach(store.log.entries) { e in
                             HistoryCard(entry: e) { store.remove(e.id) }
                         }
                     }
-                    .padding(16)
+                    .padding(20)
                 }
             }
         }
@@ -121,21 +121,21 @@ private struct HistoryCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(kindLabel[entry.kind] ?? "Pointer")
-                    .font(.system(size: 10, weight: .semibold)).foregroundColor(.white)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
+                    .padding(.horizontal, 8).frame(height: 24)
                     .background(Capsule().fill(accent))
-                Text(entry.title).font(.system(size: 13, weight: .semibold)).foregroundColor(ink)
+                Text(entry.title).font(.system(size: 17, weight: .semibold)).foregroundColor(ink)
                 Spacer(minLength: 8)
                 Button(action: onDelete) {
-                    Image(systemName: "trash").font(.system(size: 11)).foregroundColor(ink3)
+                    Image(systemName: "trash").font(.system(size: 14)).foregroundColor(ink3)
                 }
                 .buttonStyle(.plain).opacity(hovering ? 1 : 0)
                 .accessibilityLabel("이 기록 지우기")
             }
-            Text(entry.body).font(.system(size: 13)).foregroundColor(ink).lineSpacing(5)
+            Text(entry.body).font(.system(size: 15)).foregroundColor(ink).lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             ForEach(entry.suggestions, id: \.self) { s in
-                Text(s).font(.system(size: 13)).foregroundColor(ink).lineSpacing(5)
+                Text(s).font(.system(size: 15)).foregroundColor(ink).lineSpacing(5)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.05)))
@@ -143,17 +143,17 @@ private struct HistoryCard: View {
             }
             ForEach(Array(entry.turns.enumerated()), id: \.offset) { _, t in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(t.question).font(.system(size: 12, weight: .semibold)).foregroundColor(ink2)
-                    Text(t.answer).font(.system(size: 13)).foregroundColor(ink).lineSpacing(5)
+                    Text(t.question).font(.system(size: 14, weight: .semibold)).foregroundColor(ink2)
+                    Text(t.answer).font(.system(size: 15)).foregroundColor(ink).lineSpacing(5)
                         .textSelection(.enabled)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
             }
             Text("\(Self.time.string(from: entry.date)) · \(entry.source)")
-                .font(.system(size: 11)).foregroundColor(ink3).lineLimit(1).truncationMode(.middle)
+                .font(.system(size: 14)).foregroundColor(ink3).lineLimit(1).truncationMode(.middle)
         }
-        .padding(14)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.black.opacity(0.06)))
