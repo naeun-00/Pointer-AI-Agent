@@ -111,18 +111,23 @@ private func hex(_ v: UInt32) -> Color {
     Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
 }
 
-/// KRDS text input, small size, on a dark surface: 40pt tall, rounded corners, 15pt text, 16pt side padding,
+/// KRDS text input, small size, light theme: 40pt tall, rounded corners, 15pt text, 16pt side padding,
 /// a 1pt border that turns 2pt in the active color while focused, and an error color for failures.
+/// Text colors on the white bubble (KRDS gray scale).
+private let ink = hex(0x1E2124)
+private let ink2 = hex(0x464C53)
+private let ink3 = hex(0x6D7882)
+
 private enum Field {
     static let height: CGFloat = 40
     static let radius: CGFloat = 12 // rounder than KRDS small (6) to match the bubble
     static let font: CGFloat = 15
     static let padding: CGFloat = 16
-    static let surface = hex(0x1E2124)
-    static let border = hex(0x8A949E)      // ≥ 3:1 against the bubble
+    static let surface = Color.white
+    static let border = hex(0x58616A)      // KRDS border, ≥ 3:1 against white
     static let placeholder = hex(0x8A949E)
-    static let text = Color.white
-    static let error = hex(0xFF6A4D)       // KRDS danger, lightened for a dark surface
+    static let text = hex(0x1E2124)
+    static let error = hex(0xDE3412)       // KRDS danger
     static let maxLength = 500
 }
 
@@ -177,11 +182,12 @@ struct BubbleView: View {
                 Text(kindLabel[r.kind] ?? "Pointer")
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 6).padding(.vertical, 1)
+                    .foregroundColor(.white)
                     .background(Capsule().fill(accent))
                 Text(r.title).font(.system(size: 13, weight: .semibold))
                 Spacer(minLength: 8)
                 Button(action: onClose) { Text("×").font(.system(size: 14)) }
-                    .buttonStyle(.plain).opacity(0.6)
+                    .buttonStyle(.plain).foregroundColor(ink2)
                     .accessibilityLabel("닫기")
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -191,7 +197,7 @@ struct BubbleView: View {
             Text(r.body)
                 .font(.system(size: 13))
                 .lineSpacing(bodyLineGap(13))
-                .foregroundColor(Color.white.opacity(0.85))
+                .foregroundColor(ink)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(r.suggestions, id: \.self) { s in
                 Button {
@@ -201,12 +207,12 @@ struct BubbleView: View {
                 } label: {
                     Text(s).font(.system(size: 13)).lineSpacing(bodyLineGap(13)).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.05)))
                 }
                 .buttonStyle(.plain)
             }
             if !hint.isEmpty {
-                Text(hint).font(.system(size: 11)).opacity(0.55)
+                Text(hint).font(.system(size: 11)).foregroundColor(ink3)
             }
             conversation
             }
@@ -216,20 +222,20 @@ struct BubbleView: View {
             questionField
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
         }
-        .foregroundColor(.white)
+        .foregroundColor(ink)
         .frame(width: 320, alignment: .leading)
         .background(
             ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(red: 0.11, green: 0.11, blue: 0.14))
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white)
                 WindowDragArea()
             }
         )
         // A faint hairline so the dark edge still reads on dark windows, and a soft, wide shadow
         // (a tight contact shadow plus a large diffuse one) like a floating popover.
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 10)
+            .strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
+        .shadow(color: .black.opacity(0.14), radius: 18, y: 10)
         .padding(Self.shadowMargin)
         .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
         .onPreferenceChange(SizeKey.self, perform: onResize)
@@ -237,7 +243,7 @@ struct BubbleView: View {
 
     /// A full-width hairline between the bubble's sections.
     private var separator: some View {
-        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+        Rectangle().fill(Color.black.opacity(0.08)).frame(height: 1)
     }
 
     /// Earlier questions and answers in this bubble.
@@ -249,7 +255,7 @@ struct BubbleView: View {
                     turn(question: t.question, answer: Text(t.answer))
                 }
                 if let q = pending {
-                    turn(question: q, answer: Text("답변을 쓰고 있어요…").foregroundColor(Color.white.opacity(0.55)))
+                    turn(question: q, answer: Text("답변을 쓰고 있어요…").foregroundColor(ink3))
                 }
             }
             .padding(.top, 4)
@@ -261,11 +267,11 @@ struct BubbleView: View {
             Text(question)
                 .font(.system(size: 12, weight: .semibold))
                 .lineSpacing(bodyLineGap(12))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(ink2)
             answer
                 .font(.system(size: 13))
                 .lineSpacing(bodyLineGap(13))
-                .foregroundColor(Color.white.opacity(0.9))
+                .foregroundColor(ink)
                 .textSelection(.enabled)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -277,7 +283,7 @@ struct BubbleView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("더 궁금한 점이 있나요?")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.75))
+                .foregroundColor(ink)
                 .onTapGesture { focused = true } // clicking the label focuses the field
             HStack(spacing: 4) {
                 TextField("", text: $question,
@@ -296,9 +302,9 @@ struct BubbleView: View {
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(canSend ? .white : Color.white.opacity(0.35))
+                        .foregroundColor(canSend ? .white : ink3)
                         .frame(width: 28, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(canSend ? accent : Color.white.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(canSend ? accent : Color.black.opacity(0.06)))
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
