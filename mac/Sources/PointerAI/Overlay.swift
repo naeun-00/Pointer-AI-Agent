@@ -122,6 +122,13 @@ private enum Field {
     static let maxLength = 500
 }
 
+/// Extra space between lines so text sits at 150% line height (the font's own leading is about 120%).
+private func bodyLineGap(_ size: CGFloat) -> CGFloat {
+    let natural = NSFont.systemFont(ofSize: size)
+    let lineHeight = natural.ascender - natural.descender + natural.leading
+    return max(0, size * 1.5 - lineHeight)
+}
+
 private struct SizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
@@ -172,6 +179,7 @@ struct BubbleView: View {
             }
             Text(r.body)
                 .font(.system(size: 13))
+                .lineSpacing(bodyLineGap(13))
                 .foregroundColor(Color.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(r.suggestions, id: \.self) { s in
@@ -180,7 +188,7 @@ struct BubbleView: View {
                     NSPasteboard.general.setString(s, forType: .string)
                     copied = true
                 } label: {
-                    Text(s).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(s).font(.system(size: 13)).lineSpacing(bodyLineGap(13)).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 8).padding(.vertical, 5)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
                 }
@@ -225,9 +233,11 @@ struct BubbleView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(question)
                 .font(.system(size: 12, weight: .semibold))
+                .lineSpacing(bodyLineGap(12))
                 .foregroundColor(Color.white.opacity(0.6))
             answer
                 .font(.system(size: 13))
+                .lineSpacing(bodyLineGap(13))
                 .foregroundColor(Color.white.opacity(0.9))
                 .textSelection(.enabled)
         }
@@ -235,10 +245,10 @@ struct BubbleView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// KRDS text input: visible label, the field with a send button, and a helper / error line below.
+    /// KRDS text input: visible label, the field with a send button, and an error line below when sending fails.
     private var questionField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("더 물어보기")
+            Text("더 궁금한 점이 있나요?")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(Color.white.opacity(0.75))
                 .onTapGesture { focused = true } // clicking the label focuses the field
@@ -280,10 +290,8 @@ struct BubbleView: View {
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             if let e = errorText {
-                Text(e).font(.system(size: 12)).foregroundColor(Field.error)
+                Text(e).font(.system(size: 12)).lineSpacing(bodyLineGap(12)).foregroundColor(Field.error)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Return 키로 보내요").font(.system(size: 12)).foregroundColor(Color.white.opacity(0.5))
             }
         }
     }
