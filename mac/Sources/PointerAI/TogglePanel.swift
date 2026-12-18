@@ -8,7 +8,7 @@ final class TogglePanel {
     private let panel: NSPanel
     private static let originKey = "togglePanelOrigin"
 
-    static let bodyHeight: CGFloat = 52
+    static let bodyHeight: CGFloat = 78
 
     init(settings: Settings, character: CharacterModel) {
         // Room around the body for its shadow and the spread of the loading dots.
@@ -36,8 +36,14 @@ final class TogglePanel {
 
     private static func savedOrigin(size: NSSize) -> NSPoint {
         if let s = UserDefaults.standard.string(forKey: originKey) {
-            let p = NSPointFromString(s)
-            if NSScreen.screens.contains(where: { NSPointInRect(p, $0.frame) }) { return p }
+            var p = NSPointFromString(s)
+            if let screen = NSScreen.screens.first(where: { NSPointInRect(p, $0.frame) }) {
+                // Keep the whole panel on screen, even if it grew since the position was saved.
+                let vf = screen.visibleFrame
+                p.x = min(max(p.x, vf.minX), vf.maxX - size.width)
+                p.y = min(max(p.y, vf.minY), vf.maxY - size.height)
+                return p
+            }
         }
         let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         return NSPoint(x: vf.maxX - size.width - 20, y: vf.minY + 20) // bottom-right
