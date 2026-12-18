@@ -9,6 +9,9 @@ final class CharacterModel: ObservableObject {
     enum Mood: Equatable { case idle, loading, error }
 
     @Published private(set) var mood: Mood = .idle
+    /// True while the user is actively doing something the tracker reads (moving, selecting, typing).
+    @Published private(set) var exploring = false
+    private var exploringEnd: DispatchWorkItem?
     /// When loading last started or stopped, to run the split / merge morph.
     @Published private(set) var loadingChangedAt = Date.distantPast
     private var errorReset: DispatchWorkItem?
@@ -40,7 +43,18 @@ final class CharacterModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
     }
 
+    /// Called on every tracked input; the meter eyes stay on until 1.2 s of quiet.
+    func noteActivity() {
+        if !exploring { exploring = true }
+        exploringEnd?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.exploring = false }
+        exploringEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    }
+
     func reset() {
+        exploringEnd?.cancel()
+        exploring = false
         errorReset?.cancel()
         mood = .idle
         loadingChangedAt = .distantPast
@@ -115,14 +129,40 @@ private struct CharacterBody: View {
     }
 }
 
-/// The default "on" face: goggle mask with two slits.
+/// The default "on" face: a white goggle band with two rounded pupils.
+/// While the user is active, the pupils turn into bouncing meter bars.
 private struct IdleFace: View {
+    var exploring = false
     var body: some View {
         ZStack {
             CharacterBody()
             DesignShape(source: Geo.visor).fill(Color.white)
-            DesignShape(source: Geo.slits).fill(ink)
+            if exploring {
+                TimelineView(.animation) { ctx in
+                    MeterEyes(t: ctx.date.timeIntervalSinceReferenceDate).fill(ink)
+                }
+                .transition(.opacity)
+            } else {
+                DesignShape(source: Geo.slits).fill(ink)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: exploring)
+    }
+}
+
+private struct MeterEyes: Shape {
+    let t: Double
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = CharacterGeometry.meterBarWidth
+        for eye in CharacterGeometry.pupils {
+            for bar in CharacterGeometry.meterBars(t: t) {
+                let r = CGRect(x: eye.cx + bar.dx - w / 2, y: eye.cy - bar.h / 2, width: w, height: bar.h)
+                p.addRoundedRect(in: r, cornerSize: CGSize(width: w / 2, height: w / 2))
+            }
+        }
+        return p.applying(Geo.transform(in: rect))
     }
 }
 
@@ -228,7 +268,7 @@ struct CharacterView: View {
             } else if model.mood == .loading || Date().timeIntervalSince(model.loadingChangedAt) < CharacterModel.morph + 0.1 {
                 LoadingLayer(changedAt: model.loadingChangedAt, loading: model.mood == .loading, bodyHeight: bodyHeight)
             } else {
-                IdleFace().frame(height: bodyHeight)
+                IdleFace(exploring: model.exploring).frame(height: bodyHeight)
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
         }

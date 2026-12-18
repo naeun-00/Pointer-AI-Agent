@@ -42,6 +42,19 @@ final class CharacterGeometryTests: XCTestCase {
         XCTAssertLessThan(visor.max()!, box.x + box.w)
     }
 
+    func testMeterBarsStayInsideTheVisor() {
+        for k in 0..<50 {
+            let bars = CharacterGeometry.meterBars(t: Double(k) * 0.05)
+            XCTAssertEqual(bars.count, 5)
+            XCTAssertTrue(bars.allSatisfy { $0.h > 0 && $0.h <= 34 })
+            XCTAssertEqual(bars.first!.dx, -bars.last!.dx, accuracy: 1e-9)
+        }
+        // The middle bars move; the end dots stay.
+        let a = CharacterGeometry.meterBars(t: 0), b = CharacterGeometry.meterBars(t: 0.2)
+        XCTAssertNotEqual(a[2].h, b[2].h, accuracy: 1e-3)
+        XCTAssertEqual(a[0].h, b[0].h, accuracy: 1e-9)
+    }
+
     func testBodyOutlineFillsItsBox() {
         let pts = CharacterGeometry.bodyOutline()
         let box = CharacterGeometry.bodyBox

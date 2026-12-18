@@ -71,13 +71,30 @@ public enum CharacterGeometry {
         (bodyCenter.x - bodyRadius.x, bodyCenter.y - bodyRadius.y, bodyRadius.x * 2, bodyRadius.y * 2)
     }
 
-    /// The white goggle mask.
-    public static let visor = "M66 70 C66 58 77 53 92 53 C101 53 106 55 109 58 C113 55 118 53 128 53 C144 53 155 60 155 71 C155 82 146 87 132 87 C122 87 115 85 110 81 C105 85 99 86 89 86 C75 86 66 81 66 70 Z"
+    /// The white goggle: one straight capsule band across the face.
+    public static let visor = "M83 53 L138 53 C147.39 53 155 60.61 155 70 C155 79.39 147.39 87 138 87 L83 87 C73.61 87 66 79.39 66 70 C66 60.61 73.61 53 83 53 Z"
     /// The two pupils inside the mask: soft rounded rectangles (center, size, corner radius).
     public static let pupils: [(cx: Double, cy: Double, w: Double, h: Double, r: Double)] = [
         (cx: 89, cy: 70, w: 20, h: 13, r: 5.5),
         (cx: 132, cy: 70, w: 20, h: 13, r: 5.5),
     ]
+
+    /// "Exploring" eyes: each eye becomes five rounded bars that bounce like a sound meter.
+    /// Returns, for each eye, the bars' x offsets from the eye center and their heights, in design units.
+    /// `t` is in seconds.
+    public static func meterBars(t: Double) -> [(dx: Double, h: Double)] {
+        let base: [Double] = [4.2, 12, 16, 12, 4.2] // dot, tall, tallest, tall, dot
+        let gap = 5.4
+        var out: [(dx: Double, h: Double)] = []
+        for i in 0..<5 {
+            let phase: Double = Double(i) * 0.9
+            let wave: Double = 0.5 + 0.5 * sin(2.0 * Double.pi * 1.6 * t + phase)
+            let scale: Double = i == 0 || i == 4 ? 1.0 : 0.55 + 0.45 * wave
+            out.append((dx: (Double(i) - 2.0) * gap, h: base[i] * scale))
+        }
+        return out
+    }
+    public static let meterBarWidth = 3.8
 
     /// Superellipse outline of the body, as points (closed).
     public static func bodyOutline(steps: Int = 160) -> [(Double, Double)] {

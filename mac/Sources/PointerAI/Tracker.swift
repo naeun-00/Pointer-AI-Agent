@@ -90,6 +90,7 @@ final class Tracker {
     private func onMove() {
         guard appAllowed, Date().timeIntervalSince(lastMove) > 0.08 else { return }
         lastMove = Date()
+        character.noteActivity()
         let p = NSEvent.mouseLocation
         if overlay.isShowing { return } // don't read our own bubble or nag while it is up
         let block = AX.block(at: AX.axPoint(fromCocoa: p))
@@ -97,13 +98,17 @@ final class Tracker {
     }
 
     private func onMouseUp(clicks: Int) {
-        guard appAllowed, let sel = AX.selectedText(), !AX.isEditable(sel.element) else { return }
+        guard appAllowed else { return }
+        character.noteActivity()
+        guard let sel = AX.selectedText(), !AX.isEditable(sel.element) else { return }
         let text = Privacy.clean(sel.text)
         handle(detector.select(text, t: now, block: AX.block(at: AX.axPoint(fromCocoa: NSEvent.mouseLocation))))
     }
 
     private func onKeyUp() {
-        guard appAllowed, let el = AX.focusedElement() else { return }
+        guard appAllowed else { return }
+        character.noteActivity()
+        guard let el = AX.focusedElement() else { return }
         let id = AX.id(el)
         if let prev = lastFocusedField, prev != id { handle(detector.flushEdits(now, force: true)) }
         guard let para = AX.editedParagraph(el) else { return }
