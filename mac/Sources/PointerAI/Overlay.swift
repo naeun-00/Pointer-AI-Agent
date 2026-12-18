@@ -91,6 +91,7 @@ final class Overlay {
             f.origin.y = vf.minY + 8 // keep the bottom (and the question field) on screen
         }
         bubblePanel.setFrame(f, display: true)
+        bubblePanel.invalidateShadow()
     }
 
     func hide() {
@@ -107,11 +108,11 @@ private func hex(_ v: UInt32) -> Color {
     Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
 }
 
-/// KRDS text input, small size, on a dark surface: 40pt tall, 6pt corners, 15pt text, 16pt side padding,
+/// KRDS text input, small size, on a dark surface: 40pt tall, rounded corners, 15pt text, 16pt side padding,
 /// a 1pt border that turns 2pt in the active color while focused, and an error color for failures.
 private enum Field {
     static let height: CGFloat = 40
-    static let radius: CGFloat = 6
+    static let radius: CGFloat = 12 // rounder than KRDS small (6) to match the bubble
     static let font: CGFloat = 15
     static let padding: CGFloat = 16
     static let surface = hex(0x1E2124)
@@ -190,7 +191,7 @@ struct BubbleView: View {
                 } label: {
                     Text(s).font(.system(size: 13)).lineSpacing(bodyLineGap(13)).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
             }
@@ -201,11 +202,11 @@ struct BubbleView: View {
             questionField.padding(.top, 6)
         }
         .foregroundColor(.white)
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(width: 320, alignment: .leading)
         .background(
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.11, blue: 0.14))
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(red: 0.11, green: 0.11, blue: 0.14))
                 WindowDragArea()
             }
         )
@@ -271,7 +272,7 @@ struct BubbleView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(canSend ? .white : Color.white.opacity(0.35))
                         .frame(width: 28, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(canSend ? accent : Color.white.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(canSend ? accent : Color.white.opacity(0.08)))
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
@@ -281,9 +282,9 @@ struct BubbleView: View {
             }
             .padding(.leading, Field.padding).padding(.trailing, 2)
             .frame(height: Field.height)
-            .background(RoundedRectangle(cornerRadius: Field.radius).fill(Field.surface))
+            .background(RoundedRectangle(cornerRadius: Field.radius, style: .continuous).fill(Field.surface))
             .overlay(
-                RoundedRectangle(cornerRadius: Field.radius)
+                RoundedRectangle(cornerRadius: Field.radius, style: .continuous)
                     .strokeBorder(errorText != nil ? Field.error : (focused ? accent : Field.border),
                                   lineWidth: focused || errorText != nil ? 2 : 1)
             )
