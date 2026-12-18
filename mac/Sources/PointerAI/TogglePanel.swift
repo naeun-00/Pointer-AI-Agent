@@ -9,7 +9,7 @@ final class TogglePanel {
     private static let originKey = "togglePanelOrigin"
 
     init(settings: Settings) {
-        let size = NSSize(width: 168, height: 40)
+        let size = NSSize(width: 178, height: 44)
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                         styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
@@ -43,29 +43,65 @@ final class TogglePanel {
     func hide() { panel.orderOut(nil) }
 }
 
-private let accent = Color(red: 0.43, green: 0.37, blue: 0.99)
+// KRDS-style switch: blue track when on, gray when off, white handle with a state icon,
+// a fixed noun label to the right, and the state as separate text. Colors keep at least
+// 3:1 contrast against the white surface (WCAG 2.1 non-text contrast, as KRDS asks).
+private let krdsPrimary = Color(red: 0x25 / 255, green: 0x6E / 255, blue: 0xF4 / 255) // #256EF4
+private let krdsOffTrack = Color(red: 0x6D / 255, green: 0x78 / 255, blue: 0x82 / 255) // #6D7882
+private let krdsText = Color(red: 0x1E / 255, green: 0x21 / 255, blue: 0x24 / 255) // #1E2124
+private let krdsSubtle = Color(red: 0x58 / 255, green: 0x61 / 255, blue: 0x6A / 255) // #58616A
+
+struct KRDSSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        ZStack(alignment: on ? .trailing : .leading) {
+            Capsule()
+                .fill(on ? krdsPrimary : krdsOffTrack)
+                .frame(width: 44, height: 24)
+            Circle()
+                .fill(Color.white)
+                .frame(width: 20, height: 20)
+                .overlay(
+                    Image(systemName: on ? "checkmark" : "minus")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundColor(on ? krdsPrimary : krdsOffTrack)
+                )
+                .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
+                .padding(2)
+        }
+        .animation(.easeOut(duration: 0.15), value: on)
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.isOn.toggle() }
+    }
+}
 
 struct ToggleView: View {
     @ObservedObject var settings: Settings
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: settings.enabled ? "cursorarrow.rays" : "cursorarrow")
-                .font(.system(size: 13, weight: .semibold))
-            Text("Pointer AI").font(.system(size: 12, weight: .semibold))
-            Spacer(minLength: 4)
-            Toggle("", isOn: $settings.enabled)
-                .toggleStyle(.switch)
-                .tint(accent)
+        let on = settings.enabled
+        HStack(spacing: 10) {
+            Toggle("Pointer AI", isOn: $settings.enabled)
+                .toggleStyle(KRDSSwitchStyle())
                 .labelsHidden()
-                .controlSize(.small)
+                .accessibilityLabel("Pointer AI")
+                .accessibilityValue(on ? "켜짐" : "꺼짐")
+            // Label stays the same in both states; the state is shown as separate text.
+            Text("Pointer AI")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(krdsText)
+                .onTapGesture { settings.enabled.toggle() }
+            Text(on ? "켜짐" : "꺼짐")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(on ? krdsPrimary : krdsSubtle)
+                .frame(width: 28, alignment: .leading)
+                .accessibilityHidden(true)
         }
-        .foregroundColor(.white)
         .padding(.horizontal, 12)
-        .frame(width: 168, height: 40)
-        .background(Capsule().fill(Color(red: 0.11, green: 0.11, blue: 0.14).opacity(settings.enabled ? 0.96 : 0.8)))
-        .overlay(Capsule().stroke(settings.enabled ? accent : Color.white.opacity(0.15), lineWidth: 1))
-        .help(settings.enabled ? "켜짐: 화면에서의 행동을 살펴보고 있어요" : "꺼짐: 아무것도 읽지 않아요")
+        .frame(width: 178, height: 44)
+        .background(Capsule().fill(Color.white))
+        .overlay(Capsule().stroke(on ? krdsPrimary : Color(white: 0.8), lineWidth: on ? 2 : 1))
+        .help(on ? "켜짐: 화면에서의 행동을 살펴보고 있어요" : "꺼짐: 아무것도 읽지 않아요")
     }
 }
 #endif
