@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds PointerAI.app (menu bar app) into mac/build/.
-# Usage: ./scripts/build-app.sh            (ad-hoc signature, for local use)
+# Usage: ./scripts/build-app.sh            (local self-signed identity, created once on first build)
 #        SIGN_IDENTITY="Developer ID Application: ..." ./scripts/build-app.sh   (for distribution)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,13 +33,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-if [ -n "${SIGN_IDENTITY:-}" ]; then
-  codesign --force --options runtime --sign "$SIGN_IDENTITY" "$APP"
-else
-  # Ad-hoc signature with a fixed designated requirement, so the Accessibility
-  # permission can survive rebuilds during development.
-  codesign --force --options runtime --sign - --identifier ai.pointer.mac \
-    -r='designated => identifier "ai.pointer.mac"' "$APP"
+# Sign with one stable identity so macOS keeps the Accessibility permission across rebuilds.
+# An ad-hoc signature changes with every build, and macOS then treats each build as a new app.
+LOCAL_IDENTITY="Pointer AI Local Signing"
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+  if ! security find-identity -p codesigning | grep -q "$LOCAL_IDENTITY"; then
+    ./scripts/setup-local-signing.sh
+  fi
+  SIGN_IDENTITY="$LOCAL_IDENTITY"
 fi
+codesign --force --options runtime --sign "$SIGN_IDENTITY" --identifier ai.pointer.mac "$APP"
 echo "Built $APP"
 echo "Run: open $APP"

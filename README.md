@@ -89,7 +89,7 @@ open build/PointerAI.app
 5. 특정 앱에서 끄려면 그 앱을 앞에 둔 상태로 메뉴에서 **(앱 이름)에서 끄기**를 누릅니다.
 
 참고:
-- 개발용 빌드는 임시 서명(ad-hoc)이라 다시 빌드할 때마다 손쉬운 사용 권한을 다시 켜야 할 수 있습니다. 배포할 때는 `SIGN_IDENTITY="Developer ID Application: ..."`로 서명하고 Apple 공증을 받습니다. 손쉬운 사용 권한을 쓰는 앱은 Mac App Store에 올릴 수 없어 웹사이트에서 직접 배포합니다.
+- 개발용 빌드는 처음 빌드할 때 이 Mac의 로그인 키체인에 "Pointer AI Local Signing" 서명 인증서를 한 번 만들고, 이후 모든 빌드를 그 인증서로 서명합니다. 그래서 손쉬운 사용 권한은 처음 한 번만 허용하면 다시 빌드해도 유지됩니다. 인증서를 지우려면 `security delete-identity -c "Pointer AI Local Signing"`을 실행합니다. 배포할 때는 `SIGN_IDENTITY="Developer ID Application: ..."`로 서명하고 Apple 공증을 받습니다. 손쉬운 사용 권한을 쓰는 앱은 Mac App Store에 올릴 수 없어 웹사이트에서 직접 배포합니다.
 - 일부 앱(이미지로 된 PDF, 게임, 일부 디자인 툴)은 텍스트를 노출하지 않아 읽을 수 없습니다.
 - GitHub Actions의 `mac` 작업이 빌드한 `PointerAI.app`을 아티팩트로 올립니다.
 
