@@ -20,6 +20,7 @@ final class Overlay {
     init() {
         bubblePanel = Overlay.makePanel(size: NSSize(width: 320, height: 120), keyable: true)
         bubblePanel.isMovableByWindowBackground = true // drag the bubble anywhere
+        bubblePanel.hasShadow = false // the bubble draws its own soft shadow inside a transparent margin
         dotPanel = Overlay.makePanel(size: NSSize(width: 18, height: 18))
         dotPanel.ignoresMouseEvents = true
         dotPanel.hasShadow = false
@@ -68,10 +69,12 @@ final class Overlay {
         let screen = NSScreen.screens.first { NSMouseInRect(cursor, $0.frame, false) } ?? NSScreen.main
         let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         // Open the bubble exactly where the thinking dot was: its top-left at the dot.
-        var x = cursor.x + 12
-        var y = cursor.y - 12 - size.height
-        if x + size.width > vf.maxX - 8 { x = max(vf.minX + 8, cursor.x - size.width - 12) }
-        if y < vf.minY + 8 { y = min(vf.maxY - size.height - 8, cursor.y + 12) }
+        // The panel is larger than the card by the shadow margin on every side.
+        let m = BubbleView.shadowMargin
+        var x = cursor.x + 12 - m
+        var y = cursor.y - 12 - size.height + m
+        if x + size.width - m > vf.maxX - 8 { x = max(vf.minX + 8 - m, cursor.x - size.width - 12 + m) }
+        if y + m < vf.minY + 8 { y = min(vf.maxY - size.height - 8 + m, cursor.y + 12 - m) }
         bubblePanel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         bubblePanel.alphaValue = 0
         bubblePanel.orderFrontRegardless()
@@ -87,8 +90,8 @@ final class Overlay {
         let top = f.maxY
         f.size = size
         f.origin.y = top - size.height
-        if let vf = bubblePanel.screen?.visibleFrame, f.minY < vf.minY + 8 {
-            f.origin.y = vf.minY + 8 // keep the bottom (and the question field) on screen
+        if let vf = bubblePanel.screen?.visibleFrame, f.minY + BubbleView.shadowMargin < vf.minY + 8 {
+            f.origin.y = vf.minY + 8 - BubbleView.shadowMargin // keep the bottom (and the question field) on screen
         }
         bubblePanel.setFrame(f, display: true)
         bubblePanel.invalidateShadow()
@@ -146,6 +149,8 @@ private struct WindowDragArea: NSViewRepresentable {
 }
 
 struct BubbleView: View {
+    /// Transparent space around the card so its shadow is not cut off by the panel's edge.
+    static let shadowMargin: CGFloat = 28
     let inference: Inference
     let ask: (String, [AskRequest.Turn]) async throws -> String
     let onClose: () -> Void
@@ -210,6 +215,13 @@ struct BubbleView: View {
                 WindowDragArea()
             }
         )
+        // A faint hairline so the dark edge still reads on dark windows, and a soft, wide shadow
+        // (a tight contact shadow plus a large diffuse one) like a floating popover.
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 10)
+        .padding(Self.shadowMargin)
         .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
         .onPreferenceChange(SizeKey.self, perform: onResize)
     }
