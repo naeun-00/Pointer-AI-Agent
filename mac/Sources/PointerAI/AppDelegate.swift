@@ -7,12 +7,13 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let settings = Settings.shared
     private let overlay = Overlay()
-    private lazy var tracker = Tracker(settings: settings, overlay: overlay)
+    private let character = CharacterModel()
+    private lazy var tracker = Tracker(settings: settings, overlay: overlay, character: character)
     private var statusItem: NSStatusItem!
     private var hotKey: HotKey?
     private var settingsWindow: NSWindow?
     private var trustTimer: Timer?
-    private lazy var togglePanel = TogglePanel(settings: settings)
+    private lazy var togglePanel = TogglePanel(settings: settings, character: character)
     private var enabledSub: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {

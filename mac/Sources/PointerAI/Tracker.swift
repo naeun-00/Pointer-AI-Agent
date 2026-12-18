@@ -7,6 +7,7 @@ import PointerCore
 final class Tracker {
     private let settings: Settings
     private let overlay: Overlay
+    private let character: CharacterModel
     private let detector = SignalDetector()
     private var monitors: [Any] = []
     private var timer: Timer?
@@ -25,9 +26,10 @@ final class Tracker {
     private(set) var lastResult: String?
     var onStatusChange: (() -> Void)?
 
-    init(settings: Settings, overlay: Overlay) {
+    init(settings: Settings, overlay: Overlay, character: CharacterModel) {
         self.settings = settings
         self.overlay = overlay
+        self.character = character
     }
 
     private var now: Double { Date().timeIntervalSince1970 * 1000 }
@@ -64,6 +66,7 @@ final class Tracker {
         detector.reset() // forget everything when turned off
         overlay.hide()
         overlay.thinking(false, at: .zero)
+        character.reset()
     }
 
     // MARK: - events
@@ -140,6 +143,7 @@ final class Tracker {
         inFlight = true
         let cursor = NSEvent.mouseLocation
         overlay.thinking(true, at: cursor)
+        character.setLoading(true)
         let body = InferRequest(appName: app.name, bundleId: app.bundleId, windowTitle: currentWindowTitle,
                                 locale: Locale.preferredLanguages.first ?? "ko", signals: trigger.context)
         Task { @MainActor [weak self] in
@@ -147,6 +151,7 @@ final class Tracker {
             defer {
                 self.inFlight = false
                 self.overlay.thinking(false, at: cursor)
+                self.character.setLoading(false)
             }
             do {
                 let r = try await client.infer(body)
@@ -162,10 +167,12 @@ final class Tracker {
                 }
             } catch PointerClientError.http(401) {
                 self.lastError = "접속 토큰이 맞지 않아요."
+                self.character.showError()
             } catch PointerClientError.http(429) {
                 self.lastError = "요청이 많아 잠시 쉬고 있어요."
             } catch {
                 self.lastError = "서버에 연결하지 못했어요."
+                self.character.showError()
             }
             self.onStatusChange?()
         }
