@@ -71,13 +71,47 @@ public enum CharacterGeometry {
         (bodyCenter.x - bodyRadius.x, bodyCenter.y - bodyRadius.y, bodyRadius.x * 2, bodyRadius.y * 2)
     }
 
-    /// The white goggle: one straight capsule band across the face.
-    public static let visor = "M83 53 L138 53 C147.39 53 155 60.61 155 70 C155 79.39 147.39 87 138 87 L83 87 C73.61 87 66 79.39 66 70 C66 60.61 73.61 53 83 53 Z"
-    /// The two pupils inside the mask: soft rounded rectangles (center, size, corner radius).
-    public static let pupils: [(cx: Double, cy: Double, w: Double, h: Double, r: Double)] = [
-        (cx: 89, cy: 70, w: 20, h: 13, r: 5.5),
-        (cx: 132, cy: 70, w: 20, h: 13, r: 5.5),
-    ]
+    /// The white goggle: one band across the face that bends with the round body, as if seen
+    /// slightly from above (ends higher than the middle, a little thinner toward the sides).
+    public static let visor = (cx: 111.0, cy: 63.0, halfWidth: 40.0, thickness: 32.0, sag: 7.0, taper: 0.15)
+
+    /// Height of the goggle's center line at `u` (-1 = left end, 1 = right end).
+    public static func visorCenterY(_ u: Double) -> Double { visor.cy + visor.sag * (1 - u * u) }
+    public static func visorThickness(_ u: Double) -> Double { visor.thickness * (1 - visor.taper * u * u) }
+    /// Slope (dy/dx) of the center line at `u`.
+    public static func visorSlope(_ u: Double) -> Double { -2 * visor.sag * u / visor.halfWidth }
+
+    /// Closed outline of the goggle: both long edges follow the curve, the ends are round caps.
+    public static func visorOutline(steps: Int = 40) -> [(Double, Double)] {
+        func point(_ u: Double) -> (Double, Double) { (visor.cx + u * visor.halfWidth, visorCenterY(u)) }
+        func normal(_ u: Double) -> (Double, Double) { // points down
+            let d = visorSlope(u), l = (d * d + 1).squareRoot()
+            return (-d / l, 1 / l)
+        }
+        var top: [(Double, Double)] = [], bottom: [(Double, Double)] = []
+        for i in 0...steps {
+            let u = -1 + 2 * Double(i) / Double(steps)
+            let p = point(u), n = normal(u), h = visorThickness(u) / 2
+            top.append((p.0 - n.0 * h, p.1 - n.1 * h))
+            bottom.append((p.0 + n.0 * h, p.1 + n.1 * h))
+        }
+        func cap(_ u: Double) -> [(Double, Double)] {
+            let p = point(u), n = normal(u), h = visorThickness(u) / 2
+            let start = u > 0 ? atan2(-n.1, -n.0) : atan2(n.1, n.0)
+            return (1..<steps).map { i in
+                let a = start + Double.pi * Double(i) / Double(steps)
+                return (p.0 + h * cos(a), p.1 + h * sin(a))
+            }
+        }
+        return top + cap(1) + bottom.reversed() + cap(-1)
+    }
+    /// The two pupils: soft rounded rectangles sitting on the goggle's curve, tilted with it,
+    /// the outer sides a little narrower (center, size, corner radius, tilt in radians).
+    public static let pupils: [(cx: Double, cy: Double, w: Double, h: Double, r: Double, angle: Double)] = [-1.0, 1.0].map { side in
+        let u = 0.53 * side
+        return (cx: visor.cx + u * visor.halfWidth, cy: visorCenterY(u), w: 20 * (1 - 0.3 * u * u), h: 13, r: 5.5,
+                angle: atan(visorSlope(u)))
+    }
 
     /// "Exploring" eyes: each eye becomes five rounded bars that bounce like a sound meter.
     /// Returns, for each eye, the bars' x offsets from the eye center and their heights, in design units.

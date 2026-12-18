@@ -11,35 +11,31 @@ final class CharacterGeometryTests: XCTestCase {
         XCTAssertEqual(SVGPath.parse("M-1-2L3.5-4"), [.move(-1, -2), .line(3.5, -4)])
     }
 
-    func testCharacterPathsParseAndClose() {
-        for d in [CharacterGeometry.visor] {
-            let c = SVGPath.parse(d)
-            XCTAssertGreaterThan(c.count, 3)
-            XCTAssertEqual(c.last, .close)
-            if case .move = c.first {} else { XCTFail("path must start with a move") }
-        }
+    func testParsesCurvesAndClose() {
+        let c = SVGPath.parse("M1 1 C2 2 3 3 4 4 Z")
+        XCTAssertEqual(c.last, .close)
     }
 
-    func testPupilsSitInsideVisorAndVisorInsideBody() {
-        func xs(_ d: String) -> [Double] {
-            SVGPath.parse(d).flatMap { cmd -> [Double] in
-                switch cmd {
-                case let .move(x, _), let .line(x, _): return [x]
-                case let .curve(_, _, _, _, x, _): return [x]
-                case .close: return []
-                }
-            }
+    func testGoggleBendsAndStaysInsideTheBody() {
+        let pts = CharacterGeometry.visorOutline()
+        let xs = pts.map(\.0), ys = pts.map(\.1)
+        // The middle sits lower than the ends: the band wraps the round body.
+        XCTAssertGreaterThan(CharacterGeometry.visorCenterY(0), CharacterGeometry.visorCenterY(1))
+        // Every goggle point is inside the body's superellipse.
+        let b = CharacterGeometry.bodyRadius, c = CharacterGeometry.bodyCenter, n = CharacterGeometry.bodyExponent
+        for (x, y) in pts {
+            let v = pow(abs((x - c.x) / b.x), n) + pow(abs((y - c.y) / b.y), n)
+            XCTAssertLessThan(v, 1, "goggle point (\(x), \(y)) is outside the body")
         }
-        let visor = xs(CharacterGeometry.visor)
+        // The pupils sit inside the goggle, apart from each other, tilted with the curve.
         let p = CharacterGeometry.pupils
         XCTAssertEqual(p.count, 2)
-        XCTAssertGreaterThan(p[0].cx - p[0].w / 2, visor.min()!)
-        XCTAssertLessThan(p[1].cx + p[1].w / 2, visor.max()!)
-        XCTAssertLessThan(p[0].cx + p[0].w / 2, p[1].cx - p[1].w / 2) // two separate eyes
-        XCTAssertTrue(p.allSatisfy { $0.r * 2 <= $0.h })
-        let box = CharacterGeometry.bodyBox
-        XCTAssertGreaterThan(visor.min()!, box.x)
-        XCTAssertLessThan(visor.max()!, box.x + box.w)
+        XCTAssertGreaterThan(p[0].cx - p[0].w / 2, xs.min()!)
+        XCTAssertLessThan(p[1].cx + p[1].w / 2, xs.max()!)
+        XCTAssertLessThan(p[0].cx + p[0].w / 2, p[1].cx - p[1].w / 2)
+        XCTAssertGreaterThan(p[0].cy - p[0].h / 2, ys.min()!)
+        XCTAssertEqual(p[0].angle, -p[1].angle, accuracy: 1e-9)
+        XCTAssertGreaterThan(p[0].angle, 0)
     }
 
     func testMeterBarsStayInsideTheVisor() {

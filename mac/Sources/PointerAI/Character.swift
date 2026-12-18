@@ -15,6 +15,9 @@ final class CharacterModel: ObservableObject {
     /// When loading last started or stopped, to run the split / merge morph.
     @Published private(set) var loadingChangedAt = Date.distantPast
     private var errorReset: DispatchWorkItem?
+    /// True for a little while after the user "pets" the character by circling the cursor around it.
+    @Published private(set) var happy = false
+    private var happyEnd: DispatchWorkItem?
 
     /// How long the body takes to split into dots, or to merge back.
     static let morph: TimeInterval = 0.5
@@ -50,6 +53,15 @@ final class CharacterModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in self?.exploring = false }
         exploringEnd = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    }
+
+    /// The cursor stroked the character: smile and wiggle, and keep smiling while the stroking goes on.
+    func pet() {
+        if !happy { happy = true }
+        happyEnd?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.happy = false }
+        happyEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
     }
 
     func reset() {
@@ -97,12 +109,40 @@ private enum Geo {
         p.closeSubpath()
         return p
     }()
-    static let visor = path(SVGPath.parse(CharacterGeometry.visor))
+    static let visor: Path = {
+        var p = Path()
+        let pts = CharacterGeometry.visorOutline()
+        p.move(to: CGPoint(x: pts[0].0, y: pts[0].1))
+        for q in pts.dropFirst() { p.addLine(to: CGPoint(x: q.0, y: q.1)) }
+        p.closeSubpath()
+        return p
+    }()
+
+    /// Rotates `path` by the pupil's tilt around the pupil's center.
+    static func tilted(_ path: Path, _ e: (cx: Double, cy: Double, w: Double, h: Double, r: Double, angle: Double)) -> Path {
+        path.applying(CGAffineTransform(translationX: e.cx, y: e.cy).rotated(by: e.angle).translatedBy(x: -e.cx, y: -e.cy))
+    }
+
     static let slits: Path = {
         var p = Path()
         for e in CharacterGeometry.pupils {
-            p.addRoundedRect(in: CGRect(x: e.cx - e.w / 2, y: e.cy - e.h / 2, width: e.w, height: e.h),
-                             cornerSize: CGSize(width: e.r, height: e.r), style: .continuous)
+            var one = Path()
+            one.addRoundedRect(in: CGRect(x: e.cx - e.w / 2, y: e.cy - e.h / 2, width: e.w, height: e.h),
+                               cornerSize: CGSize(width: e.r, height: e.r), style: .continuous)
+            p.addPath(tilted(one, e))
+        }
+        return p
+    }()
+
+    /// Happy eyes: an upward arc (∩) for each pupil, like a closed-eye smile.
+    static let smile: Path = {
+        var p = Path()
+        for e in CharacterGeometry.pupils {
+            var one = Path()
+            let half = e.w * 0.46
+            one.move(to: CGPoint(x: e.cx - half, y: e.cy + 3.5))
+            one.addQuadCurve(to: CGPoint(x: e.cx + half, y: e.cy + 3.5), control: CGPoint(x: e.cx, y: e.cy - 9))
+            p.addPath(tilted(one, e))
         }
         return p
     }()
@@ -129,25 +169,46 @@ private struct CharacterBody: View {
     }
 }
 
-/// The default "on" face: a white goggle band with two rounded pupils.
-/// While the user is active, the pupils turn into bouncing meter bars.
+/// The eyes inside the goggle: rounded pupils, sound-meter bars while exploring, or a smile.
+private struct Eyes: View {
+    var exploring = false
+    var happy = false
+    let color: Color
+
+    var body: some View {
+        GeometryReader { g in
+            let line = g.size.height * 3.8 / CharacterGeometry.bodyBox.h
+            ZStack {
+                if happy {
+                    DesignShape(source: Geo.smile)
+                        .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else if exploring {
+                    TimelineView(.animation) { ctx in
+                        MeterEyes(t: ctx.date.timeIntervalSinceReferenceDate).fill(color)
+                    }
+                    .transition(.opacity)
+                } else {
+                    DesignShape(source: Geo.slits).fill(color)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: exploring)
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: happy)
+    }
+}
+
+/// The default "on" face: black body, white goggle, black eyes.
 private struct IdleFace: View {
     var exploring = false
+    var happy = false
     var body: some View {
         ZStack {
             CharacterBody()
             DesignShape(source: Geo.visor).fill(Color.white)
-            if exploring {
-                TimelineView(.animation) { ctx in
-                    MeterEyes(t: ctx.date.timeIntervalSinceReferenceDate).fill(ink)
-                }
-                .transition(.opacity)
-            } else {
-                DesignShape(source: Geo.slits).fill(ink)
-                    .transition(.opacity)
-            }
+            Eyes(exploring: exploring, happy: happy, color: ink)
         }
-        .animation(.easeInOut(duration: 0.2), value: exploring)
     }
 }
 
@@ -156,9 +217,13 @@ private struct MeterEyes: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         let w = CharacterGeometry.meterBarWidth
+        let v = CharacterGeometry.visor
         for eye in CharacterGeometry.pupils {
             for bar in CharacterGeometry.meterBars(t: t) {
-                let r = CGRect(x: eye.cx + bar.dx - w / 2, y: eye.cy - bar.h / 2, width: w, height: bar.h)
+                // Each bar sits on the goggle's curve.
+                let x = eye.cx + bar.dx
+                let y = CharacterGeometry.visorCenterY((x - v.cx) / v.halfWidth)
+                let r = CGRect(x: x - w / 2, y: y - bar.h / 2, width: w, height: bar.h)
                 p.addRoundedRect(in: r, cornerSize: CGSize(width: w / 2, height: w / 2))
             }
         }
@@ -166,13 +231,33 @@ private struct MeterEyes: Shape {
     }
 }
 
-/// Off: the same character, flat and gray, with no light or shadow.
+/// Off: the same character, flat and gray, with no light or shadow. It still smiles when petted.
 private struct OffFace: View {
+    var happy = false
     var body: some View {
         ZStack {
             DesignShape(source: Geo.body).fill(offBody)
             DesignShape(source: Geo.visor).fill(offVisor)
-            DesignShape(source: Geo.slits).fill(offBody)
+            Eyes(happy: happy, color: offBody)
+        }
+    }
+}
+
+/// A happy little wiggle: squish-and-bounce with a small side-to-side tilt.
+private struct HappyWiggle: ViewModifier {
+    let active: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if active {
+            TimelineView(.animation) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                content
+                    .rotationEffect(.degrees(4 * sin(t * 2 * .pi * 1.6)), anchor: .bottom)
+                    .scaleEffect(x: 1 + 0.03 * sin(t * 2 * .pi * 3.2 + .pi),
+                                 y: 1 + 0.04 * sin(t * 2 * .pi * 3.2), anchor: .bottom)
+            }
+        } else {
+            content
         }
     }
 }
@@ -260,7 +345,8 @@ struct CharacterView: View {
         let on = settings.enabled
         ZStack {
             if !on {
-                OffFace().frame(height: bodyHeight)
+                OffFace(happy: model.happy).frame(height: bodyHeight)
+                    .modifier(HappyWiggle(active: model.happy))
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
             } else if model.mood == .error {
                 ErrorFace().frame(height: bodyHeight)
@@ -268,7 +354,8 @@ struct CharacterView: View {
             } else if model.mood == .loading || Date().timeIntervalSince(model.loadingChangedAt) < CharacterModel.morph + 0.1 {
                 LoadingLayer(changedAt: model.loadingChangedAt, loading: model.mood == .loading, bodyHeight: bodyHeight)
             } else {
-                IdleFace(exploring: model.exploring).frame(height: bodyHeight)
+                IdleFace(exploring: model.exploring, happy: model.happy).frame(height: bodyHeight)
+                    .modifier(HappyWiggle(active: model.happy))
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
         }
@@ -277,7 +364,8 @@ struct CharacterView: View {
         .onTapGesture { settings.enabled.toggle() }
         .animation(.spring(response: 0.35, dampingFraction: 0.7), value: on)
         .animation(.easeInOut(duration: 0.25), value: model.mood)
-        .help(on ? "켜짐: 화면에서의 행동을 살펴보고 있어요. 누르면 꺼져요." : "꺼짐: 아무것도 읽지 않아요. 누르면 켜져요.")
+        .help(on ? "켜짐: 화면에서의 행동을 살펴보고 있어요. 누르면 꺼져요. 커서로 둥글게 쓰다듬어 보세요."
+                 : "꺼짐: 아무것도 읽지 않아요. 누르면 켜져요.")
         .accessibilityElement()
         .accessibilityLabel("Pointer AI")
         .accessibilityValue(on ? "켜짐" : "꺼짐")
