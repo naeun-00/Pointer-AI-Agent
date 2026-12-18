@@ -7,7 +7,8 @@ public final class SignalDetector {
     public struct Options: Sendable {
         public var dwellRadius: Double = 28
         public var dwellMs: Double = 1800 // recorded as context
-        public var dwellTriggerMs: Double = 3000 // asks the model on its own
+        public var dwellTriggerMs: Double = 6000 // asks the model on its own
+        public var dwellMinChars = 30 // shorter text (labels, menus) is never worth a bubble on its own
         public var settleMs: Double = 600 // hover this long to "visit" a block
         public var selectionWindowMs: Double = 90_000
         public var selectionRepeats = 2
@@ -112,7 +113,7 @@ public final class SignalDetector {
         guard var a = anchor, let b = a.block, !a.fired, t - a.t >= o.dwellTriggerMs else { return nil }
         a.fired = true
         anchor = a
-        guard once("dwell:\(b.id)", t, cool: 60_000) else { return nil }
+        guard b.text.count >= o.dwellMinChars, once("dwell:\(b.id)", t, cool: 180_000) else { return nil }
         noteExcerpt(b.text)
         return record(.dwell(text: b.text, durationMs: Int(t - a.t)), t, trigger: true)
     }
@@ -149,6 +150,9 @@ public final class SignalDetector {
     }
 
     // MARK: - selection
+
+    /// Selections only repeat within one app: switching apps starts over.
+    public func clearSelections() { selections = [] }
 
     public func select(_ text: String, t: Double, block: Block? = nil) -> Trigger? {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)

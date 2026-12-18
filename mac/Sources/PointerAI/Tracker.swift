@@ -27,7 +27,18 @@ final class Tracker {
     private var lastMouseUp = Date.distantPast
     private var currentApp: (name: String, bundleId: String, pid: pid_t)?
     private var currentWindowTitle = ""
-    private let minGap: TimeInterval = 5
+    // When a bubble may appear. Pointer should show up when the user is stuck, not while they are
+    // simply reading, typing or finding their way around, so a few quiet periods apply.
+    private let minGap: TimeInterval = 20          // between bubbles
+    private let dismissCooldown: TimeInterval = 120 // in an app after the user closes a bubble with ×
+    private let typingQuiet: TimeInterval = 4      // after the last key press, for dwell and selection
+    private let appSwitchQuiet: TimeInterval = 6   // after switching apps, for dwell
+    /// Design tools: resting on a layer or a canvas is work, not reading.
+    private let noDwellApps: Set<String> = ["com.figma.Desktop", "com.bohemiancoding.sketch3", "com.adobe.illustrator",
+                                            "com.adobe.Photoshop", "com.adobe.InDesign", "com.apple.FinalCut", "com.adobe.xd"]
+    private var lastKey = Date.distantPast
+    private var lastAppSwitch = Date.distantPast
+    private var dismissedAt: [String: Date] = [:]
     private(set) var running = false
     /// Last error from the server, shown in the menu.
     private(set) var lastError: String?
@@ -39,6 +50,10 @@ final class Tracker {
         self.settings = settings
         self.overlay = overlay
         self.character = character
+        overlay.onDismiss = { [weak self] in
+            guard let self, let app = self.currentApp else { return }
+            self.dismissedAt[app.bundleId] = Date()
+        }
     }
 
     private var now: Double { Date().timeIntervalSince1970 * 1000 }
@@ -96,6 +111,10 @@ final class Tracker {
     }
 
     private func noteApp(_ app: NSRunningApplication) {
+        if currentApp?.bundleId != app.bundleIdentifier {
+            lastAppSwitch = Date()
+            detector.clearSelections() // a "repeat" has to be in the same app
+        }
         currentApp = (app.localizedName ?? "앱", app.bundleIdentifier ?? "unknown", app.processIdentifier)
         if appAllowed { AX.enableAppAccessibility(pid: app.processIdentifier) }
     }
@@ -133,8 +152,9 @@ final class Tracker {
             // Some apps don't expose their selection. A drag across readable text still tells us
             // which passage the user marked, so count that passage as the selection.
             let p = NSEvent.mouseLocation
+            // The drag has to start and end on the same passage (not a window move or a scroll).
             if let press, hypot(p.x - press.point.x, p.y - press.point.y) > 12,
-               let block = press.block ?? AX.block(at: AX.axPoint(fromCocoa: p)) {
+               let block = press.block, AX.block(at: AX.axPoint(fromCocoa: p))?.id == block.id {
                 trace.info("drag over text len=\(block.text.count, privacy: .public) (selection not readable)")
                 handle(detector.select(block.text, t: now, block: block))
             } else {
@@ -152,6 +172,7 @@ final class Tracker {
     }
 
     private func onKeyUp() {
+        lastKey = Date()
         guard appAllowed else { return }
         character.noteActivity()
         guard let el = AX.focusedElement() else { return }
@@ -190,6 +211,17 @@ final class Tracker {
         if inFlight { trace.notice("skip: request in flight"); return }
         if overlay.isEngaged { trace.notice("skip: user is using the bubble"); return }
         if Date().timeIntervalSince(lastShown) < minGap { trace.notice("skip: too soon after last bubble"); return }
+        let kind = trigger.signal.kind
+        if let d = dismissedAt[app.bundleId], Date().timeIntervalSince(d) < dismissCooldown {
+            trace.notice("skip: closed recently in this app"); return
+        }
+        if kind == "dwell" || kind == "repeated_selection", Date().timeIntervalSince(lastKey) < typingQuiet {
+            trace.notice("skip: user is typing"); return
+        }
+        if kind == "dwell" {
+            if noDwellApps.contains(app.bundleId) { trace.notice("skip: dwell in a design tool"); return }
+            if Date().timeIntervalSince(lastAppSwitch) < appSwitchQuiet { trace.notice("skip: just switched apps"); return }
+        }
         guard let client = settings.client else {
             lastError = "설정에서 서버 주소와 접속 토큰을 입력해 주세요."
             onStatusChange?()

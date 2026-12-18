@@ -9,9 +9,9 @@ final class SignalDetectorTests: XCTestCase {
         let d = SignalDetector()
         XCTAssertNil(d.move(x: 100, y: 100, t: 0, block: A))
         XCTAssertNil(d.tick(2000))
-        let r = d.tick(5000)
+        let r = d.tick(6500)
         XCTAssertEqual(r?.signal.kind, "dwell")
-        XCTAssertNil(d.tick(9000))
+        XCTAssertNil(d.tick(12000))
     }
 
     func testDwellSurvivesUnreadableMoments() {
@@ -20,14 +20,14 @@ final class SignalDetectorTests: XCTestCase {
         XCTAssertNil(d.move(x: 104, y: 101, t: 500, block: A))
         XCTAssertNil(d.move(x: 106, y: 102, t: 1500, block: nil)) // flicker
         XCTAssertNil(d.move(x: 105, y: 100, t: 2000, block: A))
-        XCTAssertEqual(d.tick(3100)?.signal.kind, "dwell")
+        XCTAssertEqual(d.tick(6100)?.signal.kind, "dwell")
     }
 
     func testJitterKeepsDwell() {
         let d = SignalDetector()
         _ = d.move(x: 100, y: 100, t: 0, block: A)
         _ = d.move(x: 110, y: 108, t: 1000, block: A)
-        XCTAssertNotNil(d.tick(4600))
+        XCTAssertNotNil(d.tick(6600))
     }
 
     func testBackAndForthTriggersCompare() {

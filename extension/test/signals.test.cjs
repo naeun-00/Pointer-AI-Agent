@@ -10,17 +10,17 @@ test("dwell triggers after the cursor rests on a block", () => {
   const d = new SignalDetector();
   assert.equal(d.move(100, 100, 0, A), null);
   assert.equal(d.tick(2000), null);
-  const r = d.tick(5000);
+  const r = d.tick(6500);
   assert.ok(r && r.trigger);
   assert.equal(r.signal.type, "dwell");
-  assert.equal(d.tick(9000), null, "fires once per rest");
+  assert.equal(d.tick(12000), null, "fires once per rest");
 });
 
 test("small jitter keeps the dwell anchor", () => {
   const d = new SignalDetector();
   d.move(100, 100, 0, A);
   d.move(110, 108, 1000, A);
-  assert.ok(d.tick(4600)?.trigger);
+  assert.ok(d.tick(6600)?.trigger);
 });
 
 test("going back and forth between two blocks triggers compare", () => {

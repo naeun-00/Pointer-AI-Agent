@@ -79,6 +79,8 @@ final class Overlay {
     /// Shows a bubble. `ask` answers a question typed into it, given the earlier questions and answers.
     /// Opens the history window; set by the app.
     var onOpenHistory: (() -> Void)?
+    /// The user closed the bubble with ×; set by the tracker to stay quiet for a while.
+    var onDismiss: (() -> Void)?
 
     func show(_ r: Inference, at cursor: NSPoint,
               ask: @escaping (String, [AskRequest.Turn]) async throws -> String,
@@ -88,7 +90,7 @@ final class Overlay {
         isEngaged = false
         let view = BubbleView(inference: r,
                               ask: ask,
-                              onClose: { [weak self] in self?.hide() },
+                              onClose: { [weak self] in self?.onDismiss?(); self?.hide() },
                               onHistory: { [weak self] in self?.onOpenHistory?() },
                               onAnswer: onAnswer,
                               onEngage: { [weak self] in self?.isEngaged = true },

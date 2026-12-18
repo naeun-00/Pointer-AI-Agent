@@ -8,7 +8,8 @@
   const DEFAULTS = {
     dwellRadiusPx: 28,
     dwellMs: 1800, // recorded as context
-    dwellTriggerMs: 3000, // long enough to ask the model on its own
+    dwellTriggerMs: 6000,
+    dwellMinChars: 30, // long enough to ask the model on its own
     settleMs: 600, // hover this long to count as "visiting" a block
     selectionWindowMs: 90_000,
     selectionRepeats: 2,
@@ -118,7 +119,7 @@
         a.block = block; // the dwell started before the text could be read
       } else if (a.block && !a.fired && t - a.t >= o.dwellTriggerMs) {
         a.fired = true;
-        if (this._once("dwell:" + a.block.id, t, 60_000)) {
+        if (a.block.text.length >= o.dwellMinChars && this._once("dwell:" + a.block.id, t, 180_000)) {
           result = this._record({ type: "dwell", text: a.block.text, durationMs: Math.round(t - a.t) }, t, true);
         }
       }
@@ -142,7 +143,7 @@
       const a = this.anchor;
       if (a && a.block && !a.fired && t - a.t >= this.o.dwellTriggerMs) {
         a.fired = true;
-        if (this._once("dwell:" + a.block.id, t, 60_000)) {
+        if (a.block.text.length >= this.o.dwellMinChars && this._once("dwell:" + a.block.id, t, 180_000)) {
           return this._record({ type: "dwell", text: a.block.text, durationMs: Math.round(t - a.t) }, t, true);
         }
       }
