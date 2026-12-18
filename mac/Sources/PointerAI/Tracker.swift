@@ -42,8 +42,7 @@ final class Tracker {
             // Let the app update its selection first.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self?.onMouseUp(clicks: e.clickCount) }
         }
-        let keys = NSEvent.addGlobalMonitorForEvents(matching: [.keyUp]) { [weak self] e in
-            if e.keyCode == 53 { self?.overlay.hide() } // Esc
+        let keys = NSEvent.addGlobalMonitorForEvents(matching: [.keyUp]) { [weak self] _ in
             self?.onKeyUp()
         }
         monitors = [mouse, up, keys].compactMap { $0 }
@@ -130,7 +129,8 @@ final class Tracker {
     // MARK: - inference
 
     private func handle(_ trigger: Trigger?) {
-        guard let trigger, running, !inFlight, Date().timeIntervalSince(lastShown) >= minGap,
+        // While a bubble is open it stays put (until ×), so don't start another request.
+        guard let trigger, running, !inFlight, !overlay.isShowing, Date().timeIntervalSince(lastShown) >= minGap,
               let app = currentApp else { return }
         guard let client = settings.client else {
             lastError = "설정에서 서버 주소와 접속 토큰을 입력해 주세요."
@@ -157,7 +157,8 @@ final class Tracker {
                     (r.show ? "말풍선: \(r.title)" : "지금은 띄울 내용이 없다고 판단했어요")
                 if r.show, self.running {
                     self.lastShown = Date()
-                    self.overlay.show(r, at: NSEvent.mouseLocation)
+                    // Anchor to where the user was when the behavior was detected (where the dot appeared).
+                    self.overlay.show(r, at: cursor)
                 }
             } catch PointerClientError.http(401) {
                 self.lastError = "접속 토큰이 맞지 않아요."

@@ -8,7 +8,6 @@ import SwiftUI
 final class Overlay {
     private let bubblePanel: NSPanel
     private let dotPanel: NSPanel
-    private var hideTimer: Timer?
 
     init() {
         bubblePanel = Overlay.makePanel(size: NSSize(width: 320, height: 120))
@@ -35,7 +34,7 @@ final class Overlay {
 
     func thinking(_ on: Bool, at cursor: NSPoint) {
         if on {
-            dotPanel.setFrameOrigin(NSPoint(x: cursor.x + 12, y: cursor.y - 30))
+            dotPanel.setFrameOrigin(NSPoint(x: cursor.x + 12, y: cursor.y - 30)) // just below-right of the arrow tip
             dotPanel.orderFrontRegardless()
         } else {
             dotPanel.orderOut(nil)
@@ -47,7 +46,7 @@ final class Overlay {
         // unlike an existing view waiting for SwiftUI's next update pass.
         let view = BubbleView(inference: r,
                               onClose: { [weak self] in self?.hide() },
-                              onHover: { [weak self] inside in inside ? self?.hideTimer?.invalidate() : self?.armHide() })
+                              onHover: { _ in })
         let hosting = NSHostingView(rootView: view)
         var size = hosting.fittingSize
         if size.width < 10 || size.height < 10 { size = NSSize(width: 300, height: 120) }
@@ -55,28 +54,23 @@ final class Overlay {
         bubblePanel.contentView = hosting
         let screen = NSScreen.screens.first { NSMouseInRect(cursor, $0.frame, false) } ?? NSScreen.main
         let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        var x = cursor.x + 18
-        var y = cursor.y - 18 - size.height
-        if x + size.width > vf.maxX - 8 { x = max(vf.minX + 8, cursor.x - size.width - 18) }
-        if y < vf.minY + 8 { y = min(vf.maxY - size.height - 8, cursor.y + 18) }
+        // Open the bubble exactly where the thinking dot was: its top-left at the dot.
+        var x = cursor.x + 12
+        var y = cursor.y - 12 - size.height
+        if x + size.width > vf.maxX - 8 { x = max(vf.minX + 8, cursor.x - size.width - 12) }
+        if y < vf.minY + 8 { y = min(vf.maxY - size.height - 8, cursor.y + 12) }
         bubblePanel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         bubblePanel.alphaValue = 0
         bubblePanel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.18; bubblePanel.animator().alphaValue = 1 }
-        armHide()
+        // Stays until the user presses ×.
     }
 
     func hide() {
-        hideTimer?.invalidate()
         bubblePanel.orderOut(nil)
     }
 
     var isShowing: Bool { bubblePanel.isVisible }
-
-    private func armHide() {
-        hideTimer?.invalidate()
-        hideTimer = Timer.scheduledTimer(withTimeInterval: 14, repeats: false) { [weak self] _ in self?.hide() }
-    }
 }
 
 private let kindLabel = ["compare": "비교", "rephrase": "표현", "explain": "설명", "related": "관련 정보"]
