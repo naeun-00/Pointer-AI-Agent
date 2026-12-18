@@ -8,6 +8,26 @@ import SwiftUI
 private final class BubblePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// The app has no Edit menu (it lives in the menu bar), so route the usual editing shortcuts here:
+    /// ⌘C copies selected bubble text, ⌘A selects all, and ⌘V / ⌘X / ⌘Z work in the question field.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard mods == .command || mods == [.command, .shift], let key = event.charactersIgnoringModifiers?.lowercased()
+        else { return super.performKeyEquivalent(with: event) }
+        let action: Selector?
+        switch (key, mods.contains(.shift)) {
+        case ("c", false): action = #selector(NSText.copy(_:))
+        case ("v", false): action = #selector(NSText.paste(_:))
+        case ("x", false): action = #selector(NSText.cut(_:))
+        case ("a", false): action = #selector(NSText.selectAll(_:))
+        case ("z", false): action = Selector(("undo:"))
+        case ("z", true): action = Selector(("redo:"))
+        default: action = nil
+        }
+        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// Floating panels that sit above every app and Space: a "thinking" dot and the response bubble.
@@ -19,8 +39,12 @@ final class Overlay {
 
     init() {
         bubblePanel = Overlay.makePanel(size: NSSize(width: 320, height: 120), keyable: true)
-        bubblePanel.isMovableByWindowBackground = true // drag the bubble anywhere
+        // Drag the bubble by its header; elsewhere a drag selects text.
+        bubblePanel.isMovableByWindowBackground = false
         bubblePanel.hasShadow = false // the bubble draws its own soft shadow inside a transparent margin
+        // Any click (also on text, to select it) makes the bubble key so ⌘C works; it is still
+        // non-activating, so the app the user was in stays in front.
+        bubblePanel.becomesKeyOnlyIfNeeded = false
         dotPanel = Overlay.makePanel(size: NSSize(width: 18, height: 18))
         dotPanel.ignoresMouseEvents = true
         dotPanel.hasShadow = false
@@ -189,6 +213,7 @@ struct BubbleView: View {
     let onEngage: () -> Void
     let onResize: (CGSize) -> Void
     @State private var copied = false
+    @State private var copiedAll = false
     @State private var turns: [AskRequest.Turn] = []
     @State private var question = ""
     @State private var pending: String?
@@ -219,12 +244,15 @@ struct BubbleView: View {
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
+                    headerButton(copiedAll ? "checkmark" : "doc.on.doc",
+                                 label: copiedAll ? "복사했어요" : "전체 복사", action: copyAll)
                     headerButton("clock.arrow.circlepath", label: "지난 답변 보기", action: onHistory)
                     headerButton("xmark", label: "닫기", action: onClose)
                 }
             }
             .frame(minHeight: 32)
             .padding(.horizontal, Space.side).padding(.vertical, 14)
+            .background(WindowDragArea()) // grab the header to move the bubble
             separator
             // Content: the nudge, its suggestions and any follow-up answers
             VStack(alignment: .leading, spacing: Space.item) {
@@ -233,6 +261,7 @@ struct BubbleView: View {
                 .lineSpacing(bodyLineGap(Type.body))
                 .foregroundColor(ink)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled) // drag to select part or all of it, then ⌘C
             ForEach(r.suggestions, id: \.self) { s in
                 Button {
                     NSPasteboard.general.clearContents()
@@ -258,10 +287,7 @@ struct BubbleView: View {
         .foregroundColor(ink)
         .frame(width: 360, alignment: .leading)
         .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white)
-                WindowDragArea()
-            }
+            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white)
         )
         // A faint hairline so the dark edge still reads on dark windows, and a soft, wide shadow
         // (a tight contact shadow plus a large diffuse one) like a floating popover.
@@ -387,6 +413,17 @@ struct BubbleView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// Copies everything in the bubble: the text, any suggestions, and the questions and answers.
+    private func copyAll() {
+        var parts = [inference.title, inference.body]
+        parts += inference.suggestions
+        for t in turns { parts += ["Q. \(t.question)", t.answer] }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(parts.filter { !$0.isEmpty }.joined(separator: "\n\n"), forType: .string)
+        copiedAll = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedAll = false }
     }
 
     private func send() {
