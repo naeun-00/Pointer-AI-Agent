@@ -9,13 +9,14 @@ final class TogglePanel {
     private static let originKey = "togglePanelOrigin"
 
     init(settings: Settings) {
-        let size = NSSize(width: 196, height: 48)
+        // Room around the capsule for its border and shadow, so neither is clipped at the window edge.
+        let size = NSSize(width: 196 + 16, height: 48 + 16)
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                         styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false // the capsule draws its own soft shadow (a window shadow looks jagged here)
         panel.level = .statusBar
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -100,8 +101,13 @@ struct ToggleView: View {
         }
         .padding(.horizontal, 12)
         .frame(width: 196, height: 48)
-        .background(Capsule().fill(Color.white))
-        .overlay(Capsule().stroke(on ? krdsPrimary : Color(white: 0.8), lineWidth: on ? 2 : 1))
+        .background(
+            Capsule().fill(Color.white)
+                .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
+        )
+        // strokeBorder draws inside the shape, so the line is never cut off.
+        .overlay(Capsule().strokeBorder(on ? krdsPrimary : Color(white: 0.8), lineWidth: on ? 2 : 1))
+        .padding(8)
         .help(on ? "켜짐: 화면에서의 행동을 살펴보고 있어요" : "꺼짐: 아무것도 읽지 않아요")
     }
 }
