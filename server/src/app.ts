@@ -2,9 +2,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Config } from "./config.js";
-import { inferIntent, type ParseClient } from "./infer.js";
+import { answerQuestion, inferIntent, type ParseClient } from "./infer.js";
 import { RateLimiter } from "./rateLimit.js";
-import { InferRequestSchema, SILENT } from "./schema.js";
+import { AskRequestSchema, InferRequestSchema, SILENT } from "./schema.js";
 
 function digest(s: string): Buffer {
   return createHash("sha256").update(s).digest();
@@ -49,22 +49,27 @@ export function createApp(config: Config, messages: ParseClient) {
     res.json({ ok: true });
   });
 
-  app.post("/v1/infer", async (req: Request, res: Response) => {
+  /** Checks the client token and the rate limit; answers the request itself when either fails. */
+  function admit(req: Request, res: Response): boolean {
     const auth = req.headers.authorization ?? "";
     const token = auth.startsWith("Bearer ")
       ? findToken(config.clientTokens, auth.slice(7))
       : undefined;
     if (!token) {
       res.status(401).json({ error: "unauthorized" });
-      return;
+      return false;
     }
-
     const retryAfter = limiter.hit(token);
     if (retryAfter > 0) {
       res.setHeader("Retry-After", String(retryAfter));
       res.status(429).json({ error: "rate_limited" });
-      return;
+      return false;
     }
+    return true;
+  }
+
+  app.post("/v1/infer", async (req: Request, res: Response) => {
+    if (!admit(req, res)) return;
 
     const parsed = InferRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -99,6 +104,40 @@ export function createApp(config: Config, messages: ParseClient) {
       } else {
         console.error(JSON.stringify({ evt: "infer_error", message: String(err) }));
         res.status(500).json({ error: "internal_error", fallback: SILENT });
+      }
+    }
+  });
+
+  app.post("/v1/ask", async (req: Request, res: Response) => {
+    if (!admit(req, res)) return;
+    const parsed = AskRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "invalid_request", issues: parsed.error.issues.length });
+      return;
+    }
+    const started = Date.now();
+    try {
+      const answer = await answerQuestion(messages, parsed.data, {
+        model: config.model,
+        effort: config.effort,
+        timeoutMs: config.requestTimeoutMs,
+      });
+      // Log only metadata, never the question or page text.
+      console.log(JSON.stringify({ evt: "ask", ms: Date.now() - started, answered: answer !== null }));
+      if (answer === null) {
+        res.status(422).json({ error: "no_answer" });
+        return;
+      }
+      res.json({ answer });
+    } catch (err) {
+      if (err instanceof Anthropic.RateLimitError) {
+        res.status(503).json({ error: "upstream_busy" });
+      } else if (err instanceof Anthropic.APIError) {
+        console.error(JSON.stringify({ evt: "ask_error", status: err.status }));
+        res.status(502).json({ error: "upstream_error" });
+      } else {
+        console.error(JSON.stringify({ evt: "ask_error", message: String(err) }));
+        res.status(500).json({ error: "internal_error" });
       }
     }
   });

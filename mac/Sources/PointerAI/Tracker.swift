@@ -168,7 +168,9 @@ final class Tracker {
                 if r.show, self.running {
                     self.lastShown = Date()
                     // Anchor to where the user was when the behavior was detected (where the dot appeared).
-                    self.overlay.show(r, at: cursor)
+                    self.overlay.show(r, at: cursor) { question, history in
+                        try await client.ask(AskRequest(context: body, bubble: r, history: history, question: question))
+                    }
                 }
             } catch PointerClientError.http(401) {
                 self.lastError = "접속 토큰이 맞지 않아요."

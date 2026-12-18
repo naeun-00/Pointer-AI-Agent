@@ -132,3 +132,42 @@ describe("RateLimiter", () => {
     expect(rl.hit("k")).toBe(0);
   });
 });
+
+describe("POST /v1/ask", () => {
+  const ask = {
+    ...body,
+    bubble: { kind: "compare", title: "핵심 차이", body: "B는 5,000원 더 비싸지만 데이터가 무제한이에요.", suggestions: [] },
+    history: [],
+    question: "그럼 한 달에 데이터 20GB 쓰면 뭐가 나아?",
+  };
+
+  it("needs a token and a question", async () => {
+    const { client, parse } = fakeClient({ answer: "B가 나아요." });
+    const app = createApp(config, client);
+    await request(app).post("/v1/ask").send(ask).expect(401);
+    await request(app).post("/v1/ask").set("Authorization", "Bearer test-token").send({ ...ask, question: "  " }).expect(400);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("answers with the bubble and the question in context", async () => {
+    const { client, parse } = fakeClient({ answer: "20GB면 B가 나아요." });
+    const res = await request(createApp(config, client))
+      .post("/v1/ask")
+      .set("Authorization", "Bearer test-token")
+      .send(ask)
+      .expect(200);
+    expect(res.body).toEqual({ answer: "20GB면 B가 나아요." });
+    const content = parse.mock.calls[0][0].messages[0].content as string;
+    expect(content).toContain("핵심 차이");
+    expect(content).toContain("20GB");
+  });
+
+  it("says so when the model declines", async () => {
+    const { client } = fakeClient({ answer: "" }, "refusal");
+    await request(createApp(config, client))
+      .post("/v1/ask")
+      .set("Authorization", "Bearer test-token")
+      .send(ask)
+      .expect(422);
+  });
+});

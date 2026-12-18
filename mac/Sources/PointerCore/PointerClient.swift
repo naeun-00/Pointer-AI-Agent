@@ -42,6 +42,39 @@ public struct InferRequest: Encodable, Sendable {
     }
 }
 
+/// A question typed into the bubble, sent with what led to the bubble (server/src/schema.ts AskRequestSchema).
+public struct AskRequest: Encodable, Sendable {
+    public struct Bubble: Encodable, Sendable {
+        public let kind: String
+        public let title: String
+        public let body: String
+        public let suggestions: [String]
+    }
+    public struct Turn: Encodable, Sendable, Equatable {
+        public let question: String
+        public let answer: String
+        public init(question: String, answer: String) { self.question = question; self.answer = answer }
+    }
+    public let page: InferRequest.Page
+    public let locale: String
+    public let signals: [Signal]
+    public let bubble: Bubble
+    public let history: [Turn]
+    public let question: String
+
+    public init(context: InferRequest, bubble: Inference, history: [Turn], question: String) {
+        page = context.page
+        locale = context.locale
+        signals = context.signals
+        self.bubble = Bubble(kind: bubble.kind, title: bubble.title, body: bubble.body,
+                             suggestions: Array(bubble.suggestions.prefix(3)))
+        self.history = Array(history.suffix(6))
+        self.question = Privacy.clean(question, max: 500)
+    }
+}
+
+struct Answer: Decodable { let answer: String }
+
 public enum PointerClientError: Error, Equatable {
     case notConfigured
     case http(Int)
@@ -57,9 +90,9 @@ public struct PointerClient: Sendable {
         self.token = token
     }
 
-    public func makeRequest(_ body: InferRequest) throws -> URLRequest {
+    public func makeRequest<Body: Encodable>(_ body: Body, path: String = "v1/infer") throws -> URLRequest {
         guard !token.isEmpty else { throw PointerClientError.notConfigured }
-        var req = URLRequest(url: serverURL.appendingPathComponent("v1/infer"))
+        var req = URLRequest(url: serverURL.appendingPathComponent(path))
         req.httpMethod = "POST"
         req.timeoutInterval = 35
         req.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -74,5 +107,14 @@ public struct PointerClient: Sendable {
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw PointerClientError.http(status) }
         return try JSONDecoder().decode(Inference.self, from: data)
+    }
+
+    /// Answers a question the user typed into the bubble.
+    public func ask(_ body: AskRequest) async throws -> String {
+        let req = try makeRequest(body, path: "v1/ask")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw PointerClientError.http(status) }
+        return try JSONDecoder().decode(Answer.self, from: data).answer
     }
 }

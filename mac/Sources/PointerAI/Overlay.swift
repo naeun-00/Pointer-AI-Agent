@@ -3,24 +3,34 @@ import AppKit
 import PointerCore
 import SwiftUI
 
+/// A borderless panel that can still take keyboard focus, for the bubble's question field.
+/// It stays non-activating: typing into it does not bring Pointer AI to the front.
+private final class BubblePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 /// Floating panels that sit above every app and Space: a "thinking" dot and the response bubble.
-/// They never take focus, so the user's typing and clicking go on undisturbed.
+/// They don't take focus, so the user's typing and clicking go on undisturbed, except when the user
+/// clicks into the bubble's question field.
 final class Overlay {
     private let bubblePanel: NSPanel
     private let dotPanel: NSPanel
 
     init() {
-        bubblePanel = Overlay.makePanel(size: NSSize(width: 320, height: 120))
+        bubblePanel = Overlay.makePanel(size: NSSize(width: 320, height: 120), keyable: true)
+        bubblePanel.isMovableByWindowBackground = true // drag the bubble anywhere
         dotPanel = Overlay.makePanel(size: NSSize(width: 18, height: 18))
         dotPanel.ignoresMouseEvents = true
         dotPanel.hasShadow = false
         dotPanel.contentView = NSHostingView(rootView: ThinkingDot())
     }
 
-    private static func makePanel(size: NSSize) -> NSPanel {
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: size),
-                        styleMask: [.borderless, .nonactivatingPanel],
-                        backing: .buffered, defer: true)
+    private static func makePanel(size: NSSize, keyable: Bool = false) -> NSPanel {
+        let rect = NSRect(origin: .zero, size: size)
+        let style: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
+        let p: NSPanel = keyable ? BubblePanel(contentRect: rect, styleMask: style, backing: .buffered, defer: true)
+                        : NSPanel(contentRect: rect, styleMask: style, backing: .buffered, defer: true)
         p.isOpaque = false
         p.backgroundColor = .clear
         p.level = .statusBar
@@ -41,12 +51,15 @@ final class Overlay {
         }
     }
 
-    func show(_ r: Inference, at cursor: NSPoint) {
+    /// Shows a bubble. `ask` answers a question typed into it, given the earlier questions and answers.
+    func show(_ r: Inference, at cursor: NSPoint,
+              ask: @escaping (String, [AskRequest.Turn]) async throws -> String) {
         // A fresh hosting view per bubble: its fitting size is correct immediately,
         // unlike an existing view waiting for SwiftUI's next update pass.
         let view = BubbleView(inference: r,
+                              ask: ask,
                               onClose: { [weak self] in self?.hide() },
-                              onHover: { _ in })
+                              onResize: { [weak self] size in self?.resizeBubble(to: size) })
         let hosting = NSHostingView(rootView: view)
         var size = hosting.fittingSize
         if size.width < 10 || size.height < 10 { size = NSSize(width: 300, height: 120) }
@@ -66,6 +79,20 @@ final class Overlay {
         // Stays until the user presses ×.
     }
 
+    /// Grows or shrinks the bubble as answers come in, keeping its top edge where it is.
+    private func resizeBubble(to size: CGSize) {
+        guard bubblePanel.isVisible, size.width > 10, size.height > 10 else { return }
+        var f = bubblePanel.frame
+        guard abs(f.height - size.height) > 0.5 || abs(f.width - size.width) > 0.5 else { return }
+        let top = f.maxY
+        f.size = size
+        f.origin.y = top - size.height
+        if let vf = bubblePanel.screen?.visibleFrame, f.minY < vf.minY + 8 {
+            f.origin.y = vf.minY + 8 // keep the bottom (and the question field) on screen
+        }
+        bubblePanel.setFrame(f, display: true)
+    }
+
     func hide() {
         bubblePanel.orderOut(nil)
     }
@@ -76,54 +103,215 @@ final class Overlay {
 private let kindLabel = ["compare": "비교", "rephrase": "표현", "explain": "설명", "related": "관련 정보"]
 private let accent = Color(red: 0.43, green: 0.37, blue: 0.99)
 
+private func hex(_ v: UInt32) -> Color {
+    Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+}
+
+/// KRDS text input, small size, on a dark surface: 40pt tall, 6pt corners, 15pt text, 16pt side padding,
+/// a 1pt border that turns 2pt in the active color while focused, and an error color for failures.
+private enum Field {
+    static let height: CGFloat = 40
+    static let radius: CGFloat = 6
+    static let font: CGFloat = 15
+    static let padding: CGFloat = 16
+    static let surface = hex(0x1E2124)
+    static let border = hex(0x8A949E)      // ≥ 3:1 against the bubble
+    static let placeholder = hex(0x8A949E)
+    static let text = Color.white
+    static let error = hex(0xFF6A4D)       // KRDS danger, lightened for a dark surface
+    static let maxLength = 500
+}
+
+private struct SizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+/// Lets the user drag the bubble by any spot that is not a control.
+private struct WindowDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    }
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
 struct BubbleView: View {
     let inference: Inference
+    let ask: (String, [AskRequest.Turn]) async throws -> String
     let onClose: () -> Void
-    let onHover: (Bool) -> Void
+    let onResize: (CGSize) -> Void
     @State private var copied = false
+    @State private var turns: [AskRequest.Turn] = []
+    @State private var question = ""
+    @State private var pending: String?
+    @State private var errorText: String?
+    @FocusState private var focused: Bool
 
     private var hint: String {
         copied ? "복사했어요" : (inference.suggestions.isEmpty ? "" : "누르면 복사돼요")
+    }
+    private var canSend: Bool {
+        pending == nil && !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         let r = inference
         VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(kindLabel[r.kind] ?? "Pointer")
-                        .font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(accent))
-                    Text(r.title).font(.system(size: 13, weight: .semibold))
-                    Spacer(minLength: 8)
-                    Button(action: onClose) { Text("×").font(.system(size: 14)) }
-                        .buttonStyle(.plain).opacity(0.6)
+            HStack(spacing: 6) {
+                Text(kindLabel[r.kind] ?? "Pointer")
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Capsule().fill(accent))
+                Text(r.title).font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 8)
+                Button(action: onClose) { Text("×").font(.system(size: 14)) }
+                    .buttonStyle(.plain).opacity(0.6)
+                    .accessibilityLabel("닫기")
+            }
+            Text(r.body)
+                .font(.system(size: 13))
+                .foregroundColor(Color.white.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(r.suggestions, id: \.self) { s in
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(s, forType: .string)
+                    copied = true
+                } label: {
+                    Text(s).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
                 }
-                Text(r.body)
-                    .font(.system(size: 13))
-                    .foregroundColor(Color.white.opacity(0.85))
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(r.suggestions, id: \.self) { s in
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(s, forType: .string)
-                        copied = true
-                    } label: {
-                        Text(s).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
-                    }
-                    .buttonStyle(.plain)
+                .buttonStyle(.plain)
+            }
+            if !hint.isEmpty {
+                Text(hint).font(.system(size: 11)).opacity(0.55)
+            }
+            conversation
+            questionField.padding(.top, 6)
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(width: 320, alignment: .leading)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.11, blue: 0.14))
+                WindowDragArea()
+            }
+        )
+        .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
+        .onPreferenceChange(SizeKey.self, perform: onResize)
+    }
+
+    /// Earlier questions and answers in this bubble.
+    @ViewBuilder private var conversation: some View {
+        if !turns.isEmpty || pending != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                // The last three exchanges; older ones still go to the server as context.
+                ForEach(Array(turns.suffix(3).enumerated()), id: \.offset) { _, t in
+                    turn(question: t.question, answer: Text(t.answer))
                 }
-                if !hint.isEmpty {
-                    Text(hint).font(.system(size: 11)).opacity(0.55)
+                if let q = pending {
+                    turn(question: q, answer: Text("답변을 쓰고 있어요…").foregroundColor(Color.white.opacity(0.55)))
                 }
             }
-            .foregroundColor(.white)
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(minWidth: 180, maxWidth: 300, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.11, blue: 0.14)))
-            .onHover(perform: onHover)
+            .padding(.top, 4)
+        }
+    }
+
+    private func turn(question: String, answer: Text) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(question)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color.white.opacity(0.6))
+            answer
+                .font(.system(size: 13))
+                .foregroundColor(Color.white.opacity(0.9))
+                .textSelection(.enabled)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// KRDS text input: visible label, the field with a send button, and a helper / error line below.
+    private var questionField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("더 물어보기")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color.white.opacity(0.75))
+                .onTapGesture { focused = true } // clicking the label focuses the field
+            HStack(spacing: 4) {
+                TextField("", text: $question,
+                          prompt: Text("예: 더 쉽게 설명해 줘").foregroundColor(Field.placeholder))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: Field.font))
+                    .foregroundColor(Field.text)
+                    .focused($focused)
+                    .disabled(pending != nil)
+                    .onSubmit(send)
+                    .onChange(of: question) { q in
+                        if q.count > Field.maxLength { question = String(q.prefix(Field.maxLength)) }
+                        if errorText != nil { errorText = nil }
+                    }
+                    .accessibilityLabel("Pointer AI에게 더 물어보기")
+                Button(action: send) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(canSend ? .white : Color.white.opacity(0.35))
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(canSend ? accent : Color.white.opacity(0.08)))
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend)
+                .accessibilityLabel("보내기")
+            }
+            .padding(.leading, Field.padding).padding(.trailing, 2)
+            .frame(height: Field.height)
+            .background(RoundedRectangle(cornerRadius: Field.radius).fill(Field.surface))
+            .overlay(
+                RoundedRectangle(cornerRadius: Field.radius)
+                    .strokeBorder(errorText != nil ? Field.error : (focused ? accent : Field.border),
+                                  lineWidth: focused || errorText != nil ? 2 : 1)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
+            if let e = errorText {
+                Text(e).font(.system(size: 12)).foregroundColor(Field.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Return 키로 보내요").font(.system(size: 12)).foregroundColor(Color.white.opacity(0.5))
+            }
+        }
+    }
+
+    private func send() {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard pending == nil, !q.isEmpty else { return }
+        pending = q
+        question = ""
+        errorText = nil
+        let history = turns
+        Task { @MainActor in
+            do {
+                let a = try await ask(q, history)
+                turns.append(.init(question: q, answer: a))
+            } catch PointerClientError.http(422) {
+                errorText = "이 질문에는 답하기 어려워요. 다르게 물어봐 주세요."
+                question = q
+            } catch PointerClientError.http(429) {
+                errorText = "요청이 많아요. 잠시 후 다시 보내 주세요."
+                question = q
+            } catch {
+                errorText = "답변을 가져오지 못했어요. 다시 보내 주세요."
+                question = q
+            }
+            pending = nil
+            focused = true
+        }
     }
 }
 

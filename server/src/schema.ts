@@ -83,3 +83,25 @@ export const SILENT: Inference = {
   body: "",
   suggestions: [],
 };
+
+/** A question the user typed into the bubble, with what led to it. */
+export const AskRequestSchema = InferRequestSchema.extend({
+  bubble: z.object({
+    kind: z.string().max(20),
+    title: z.string().max(200),
+    body: z.string().max(MAX_TEXT),
+    suggestions: z.array(z.string().max(500)).max(3).default([]),
+  }),
+  /** Earlier questions and answers in this bubble, oldest first. */
+  history: z
+    .array(z.object({ question: z.string().max(500), answer: z.string().max(MAX_TEXT) }))
+    .max(6)
+    .default([]),
+  question: z.string().trim().min(1).max(500),
+});
+export type AskRequest = z.infer<typeof AskRequestSchema>;
+
+export const AnswerSchema = z.object({
+  answer: z.string().describe("The reply shown under the question, at most 4 short sentences"),
+});
+export type Answer = z.infer<typeof AnswerSchema>;

@@ -144,4 +144,23 @@ final class PrivacyAndClientTests: XCTestCase {
         let c = PointerClient(serverURL: URL(string: "http://localhost:8787")!, token: "")
         XCTAssertThrowsError(try c.makeRequest(InferRequest(appName: "a", bundleId: "b", windowTitle: "", locale: "ko", signals: [])))
     }
+
+    func testAskRequestMatchesServerSchema() throws {
+        let context = InferRequest(appName: "Notes", bundleId: "com.apple.Notes", windowTitle: "메모",
+                                   locale: "ko", signals: [.dwell(text: "확률적 경사 하강법", durationMs: 5000)])
+        let bubble = Inference(show: true, intent: "", kind: "explain", title: "경사 하강법", body: "손실을 줄이는 방법이에요.",
+                               suggestions: [])
+        let body = AskRequest(context: context, bubble: bubble,
+                              history: [.init(question: "왜 확률적이야?", answer: "표본 일부만 써서요.")],
+                              question: "  예시 들어줘 test@example.com ")
+        let req = try PointerClient(serverURL: URL(string: "http://localhost:8787")!, token: "t").makeRequest(body, path: "v1/ask")
+        XCTAssertEqual(req.url?.absoluteString, "http://localhost:8787/v1/ask")
+        let json = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: Any]
+        XCTAssertEqual((json["bubble"] as! [String: Any])["title"] as? String, "경사 하강법")
+        XCTAssertEqual((json["history"] as! [[String: Any]]).count, 1)
+        XCTAssertEqual((json["signals"] as! [[String: Any]]).count, 1)
+        let q = json["question"] as! String
+        XCTAssertTrue(q.hasPrefix("예시 들어줘"))
+        XCTAssertFalse(q.contains("test@example.com")) // personal details are masked before sending
+    }
 }
