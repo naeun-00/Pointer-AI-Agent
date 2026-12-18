@@ -171,7 +171,8 @@ struct BubbleView: View {
 
     var body: some View {
         let r = inference
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
+            // Header
             HStack(spacing: 6) {
                 Text(kindLabel[r.kind] ?? "Pointer")
                     .font(.system(size: 10, weight: .semibold))
@@ -183,6 +184,10 @@ struct BubbleView: View {
                     .buttonStyle(.plain).opacity(0.6)
                     .accessibilityLabel("닫기")
             }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            separator
+            // Content: the nudge, its suggestions and any follow-up answers
+            VStack(alignment: .leading, spacing: 8) {
             Text(r.body)
                 .font(.system(size: 13))
                 .lineSpacing(bodyLineGap(13))
@@ -204,10 +209,14 @@ struct BubbleView: View {
                 Text(hint).font(.system(size: 11)).opacity(0.55)
             }
             conversation
-            questionField.padding(.top, 6)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            separator
+            // Question
+            questionField
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
         }
         .foregroundColor(.white)
-        .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(width: 320, alignment: .leading)
         .background(
             ZStack {
@@ -224,6 +233,11 @@ struct BubbleView: View {
         .padding(Self.shadowMargin)
         .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
         .onPreferenceChange(SizeKey.self, perform: onResize)
+    }
+
+    /// A full-width hairline between the bubble's sections.
+    private var separator: some View {
+        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
     }
 
     /// Earlier questions and answers in this bubble.
