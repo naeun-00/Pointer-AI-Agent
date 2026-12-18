@@ -10,7 +10,7 @@ final class TogglePanel {
 
     init(settings: Settings) {
         // Room around the capsule for its border and shadow, so neither is clipped at the window edge.
-        let size = NSSize(width: 196 + 16, height: 48 + 16)
+        let size = NSSize(width: 164 + 16, height: 48 + 16)
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                         styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
@@ -44,8 +44,8 @@ final class TogglePanel {
     func hide() { panel.orderOut(nil) }
 }
 
-// KRDS-style switch: blue track when on, gray when off, white handle with a state icon,
-// a fixed noun label to the right, and the state as separate text. Colors keep at least
+// KRDS-style switch: blue track when on, gray when off, white handle,
+// and a fixed noun label to the right. Colors keep at least
 // 3:1 contrast against the white surface (WCAG 2.1 non-text contrast, as KRDS asks).
 private let krdsPrimary = Color(red: 0x25 / 255, green: 0x6E / 255, blue: 0xF4 / 255) // #256EF4
 private let krdsOffTrack = Color(red: 0x6D / 255, green: 0x78 / 255, blue: 0x82 / 255) // #6D7882
@@ -53,7 +53,7 @@ private let krdsText = Color(red: 0x1E / 255, green: 0x21 / 255, blue: 0x24 / 25
 private let krdsSubtle = Color(red: 0x58 / 255, green: 0x61 / 255, blue: 0x6A / 255) // #58616A
 
 /// KRDS switch, large size (krds-uiux _switch.scss): 40x24 track, 24pt white handle with a
-/// 2pt border in the track color, ✓ (on) / ✕ (off) icon, .4s cubic-bezier(.4,0,.23,1).
+/// 2pt border in the track color, .4s cubic-bezier(.4,0,.23,1). No icon in the handle (product choice).
 struct KRDSSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         let on = configuration.isOn
@@ -63,11 +63,6 @@ struct KRDSSwitchStyle: ToggleStyle {
             Circle()
                 .fill(Color.white)
                 .overlay(Circle().strokeBorder(track, lineWidth: 2))
-                .overlay(
-                    Image(systemName: on ? "checkmark" : "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(track)
-                )
                 .frame(width: 24, height: 24)
         }
         .frame(width: 40, height: 24)
@@ -88,19 +83,14 @@ struct ToggleView: View {
                 .labelsHidden()
                 .accessibilityLabel("Pointer AI")
                 .accessibilityValue(on ? "켜짐" : "꺼짐")
-            // Label stays the same in both states; the state is shown as separate text.
+            // Label stays the same in both states; the state is shown by color and handle position.
             Text("Pointer AI")
                 .font(.system(size: 17, weight: .semibold)) // KRDS medium label size
                 .foregroundColor(krdsText)
                 .onTapGesture { settings.enabled.toggle() }
-            Text(on ? "켜짐" : "꺼짐")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(on ? krdsPrimary : krdsSubtle)
-                .frame(width: 32, alignment: .leading)
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
-        .frame(width: 196, height: 48)
+        .frame(width: 164, height: 48)
         .background(
             Capsule().fill(Color.white)
                 .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
