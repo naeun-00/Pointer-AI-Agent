@@ -22,6 +22,8 @@ final class Tracker {
     private var lastWindowPoll = Date.distantPast
     private var lastFocusedField: String?
     private var lastBlockId: String?
+    /// Where the last press started, and the readable text there, to recognize drags over text.
+    private var pressStart: (point: NSPoint, block: Block?)?
     private var currentApp: (name: String, bundleId: String, pid: pid_t)?
     private var currentWindowTitle = ""
     private let minGap: TimeInterval = 5
@@ -47,6 +49,9 @@ final class Tracker {
         let mouse = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
             self?.onMove()
         }
+        let down = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
+            self?.onMouseDown()
+        }
         let up = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] e in
             // Let the app update its selection first.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self?.onMouseUp(clicks: e.clickCount) }
@@ -54,7 +59,7 @@ final class Tracker {
         let keys = NSEvent.addGlobalMonitorForEvents(matching: [.keyUp]) { [weak self] _ in
             self?.onKeyUp()
         }
-        monitors = [mouse, up, keys].compactMap { $0 }
+        monitors = [mouse, down, up, keys].compactMap { $0 }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(appActivated(_:)),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -108,12 +113,29 @@ final class Tracker {
         handle(detector.move(x: p.x, y: p.y, t: now, block: block))
     }
 
+    private func onMouseDown() {
+        guard appAllowed else { return }
+        let p = NSEvent.mouseLocation
+        pressStart = overlay.bubbleContains(p) ? nil : (p, AX.block(at: AX.axPoint(fromCocoa: p)))
+    }
+
     private func onMouseUp(clicks: Int) {
         guard appAllowed else { return }
         character.noteActivity()
         if overlay.bubbleContains(NSEvent.mouseLocation) { return }
+        let press = pressStart
+        pressStart = nil
         guard let sel = AX.selectedText() else {
-            trace.info("mouseUp: no selection readable app=\(self.currentApp?.bundleId ?? "-", privacy: .public)")
+            // Some apps don't expose their selection. A drag across readable text still tells us
+            // which passage the user marked, so count that passage as the selection.
+            let p = NSEvent.mouseLocation
+            if let press, hypot(p.x - press.point.x, p.y - press.point.y) > 12,
+               let block = press.block ?? AX.block(at: AX.axPoint(fromCocoa: p)) {
+                trace.info("drag over text len=\(block.text.count, privacy: .public) (selection not readable)")
+                handle(detector.select(block.text, t: now, block: block))
+            } else {
+                trace.info("mouseUp: no selection readable app=\(self.currentApp?.bundleId ?? "-", privacy: .public)")
+            }
             return
         }
         guard !AX.isEditable(sel.element) else {

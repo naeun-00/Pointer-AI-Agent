@@ -114,6 +114,8 @@
       if (!a || Math.hypot(x - a.x, y - a.y) > o.dwellRadiusPx || (block && a.block && block.id !== a.block.id)) {
         result = this._closeDwell(t);
         this.anchor = { x, y, t, block, fired: false };
+      } else if (!a.block && block) {
+        a.block = block; // the dwell started before the text could be read
       } else if (a.block && !a.fired && t - a.t >= o.dwellTriggerMs) {
         a.fired = true;
         if (this._once("dwell:" + a.block.id, t, 60_000)) {

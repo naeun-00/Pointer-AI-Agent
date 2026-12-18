@@ -14,6 +14,15 @@ final class SignalDetectorTests: XCTestCase {
         XCTAssertNil(d.tick(9000))
     }
 
+    func testDwellSurvivesUnreadableMoments() {
+        let d = SignalDetector()
+        XCTAssertNil(d.move(x: 100, y: 100, t: 0, block: nil)) // text not readable yet
+        XCTAssertNil(d.move(x: 104, y: 101, t: 500, block: A))
+        XCTAssertNil(d.move(x: 106, y: 102, t: 1500, block: nil)) // flicker
+        XCTAssertNil(d.move(x: 105, y: 100, t: 2000, block: A))
+        XCTAssertEqual(d.tick(3100)?.signal.kind, "dwell")
+    }
+
     func testJitterKeepsDwell() {
         let d = SignalDetector()
         _ = d.move(x: 100, y: 100, t: 0, block: A)

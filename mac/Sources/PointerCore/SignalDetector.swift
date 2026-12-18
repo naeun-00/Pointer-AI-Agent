@@ -78,10 +78,16 @@ public final class SignalDetector {
     /// Cursor moved to (x, y). `block` is the readable text under it, if any.
     public func move(x: Double, y: Double, t: Double, block: Block?) -> Trigger? {
         var result: Trigger?
-        if let a = anchor,
+        if var a = anchor,
            hypot(x - a.x, y - a.y) <= o.dwellRadius,
            !(block != nil && a.block != nil && block!.id != a.block!.id)
         {
+            // Reading the text under the cursor sometimes fails for a moment; keep the dwell going,
+            // and pick up the block if the dwell started before it could be read.
+            if a.block == nil, let b = block {
+                a.block = b
+                anchor = a
+            }
             result = tick(t)
         } else {
             closeDwell(t)
