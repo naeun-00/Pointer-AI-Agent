@@ -16,39 +16,58 @@ final class CharacterGeometryTests: XCTestCase {
         XCTAssertEqual(c.last, .close)
     }
 
-    func testGoggleBendsAndStaysInsideTheBody() {
+    func testGoggleIsADomeInsideTheBody() {
         let pts = CharacterGeometry.visorOutline()
         let xs = pts.map(\.0), ys = pts.map(\.1)
-        // The middle sits lower than the ends: the band wraps the round body.
-        XCTAssertGreaterThan(CharacterGeometry.visorCenterY(0), CharacterGeometry.visorCenterY(1))
         // Every goggle point is inside the body's superellipse.
         let b = CharacterGeometry.bodyRadius, c = CharacterGeometry.bodyCenter, n = CharacterGeometry.bodyExponent
         for (x, y) in pts {
             let v = pow(abs((x - c.x) / b.x), n) + pow(abs((y - c.y) / b.y), n)
             XCTAssertLessThan(v, 1, "goggle point (\(x), \(y)) is outside the body")
         }
-        // The pupils sit inside the goggle, apart from each other, tilted with the curve.
+        // Dome: the top at the middle is far higher than near the ends; the bottom only bows a little.
+        func edge(_ x: Double, top: Bool) -> Double {
+            let near = pts.filter { abs($0.0 - x) < 1.5 }.map(\.1)
+            return top ? near.min()! : near.max()!
+        }
+        let v = CharacterGeometry.visor
+        XCTAssertLessThan(edge(v.cx, top: true) + 6, edge(v.cx + v.halfWidth * 0.85, top: true))
+        XCTAssertLessThan(edge(v.cx + v.halfWidth * 0.85, top: false), edge(v.cx, top: false))
+        XCTAssertLessThan(edge(v.cx, top: false) - edge(v.cx + v.halfWidth * 0.85, top: false), 5)
+        // The ends are rounded, not pointed: no point sticks out past the raw width.
+        XCTAssertLessThan(xs.max()!, v.cx + v.halfWidth)
+        XCTAssertGreaterThan(xs.min()!, v.cx - v.halfWidth)
+        // The pupils sit inside the goggle, apart from each other, tipped symmetrically.
         let p = CharacterGeometry.pupils
         XCTAssertEqual(p.count, 2)
-        XCTAssertGreaterThan(p[0].cx - p[0].w / 2, xs.min()!)
-        XCTAssertLessThan(p[1].cx + p[1].w / 2, xs.max()!)
         XCTAssertLessThan(p[0].cx + p[0].w / 2, p[1].cx - p[1].w / 2)
-        XCTAssertGreaterThan(p[0].cy - p[0].h / 2, ys.min()!)
+        for i in 0..<2 {
+            for (x, y) in CharacterGeometry.pupilOutline(i) {
+                XCTAssertGreaterThan(y, edge(x, top: true))
+                XCTAssertLessThan(y, edge(x, top: false))
+            }
+        }
+        XCTAssertGreaterThan(ys.max()!, p[0].cy + p[0].h / 2)
         XCTAssertEqual(p[0].angle, -p[1].angle, accuracy: 1e-9)
         XCTAssertGreaterThan(p[0].angle, 0)
     }
 
-    func testMeterBarsStayInsideTheVisor() {
+    func testMeterIsOneRowWhoseWaveFlows() {
+        let v = CharacterGeometry.visor
         for k in 0..<50 {
             let bars = CharacterGeometry.meterBars(t: Double(k) * 0.05)
             XCTAssertEqual(bars.count, 5)
-            XCTAssertTrue(bars.allSatisfy { $0.h > 0 && $0.h <= 34 })
             XCTAssertEqual(bars.first!.dx, -bars.last!.dx, accuracy: 1e-9)
+            // Inside the goggle: within its width and its height at the middle.
+            XCTAssertLessThan(bars.last!.dx + CharacterGeometry.meterBarWidth, v.halfWidth * 0.6)
+            XCTAssertTrue(bars.allSatisfy { $0.h >= CharacterGeometry.meterBarWidth && $0.h <= 18 })
         }
-        // The middle bars move; the end dots stay.
+        // The wave moves.
         let a = CharacterGeometry.meterBars(t: 0), b = CharacterGeometry.meterBars(t: 0.2)
         XCTAssertNotEqual(a[2].h, b[2].h, accuracy: 1e-3)
-        XCTAssertEqual(a[0].h, b[0].h, accuracy: 1e-9)
+        // Repeats every second.
+        let c = CharacterGeometry.meterBars(t: 1)
+        for (p, q) in zip(a, c) { XCTAssertEqual(p.h, q.h, accuracy: 1e-9) }
     }
 
     func testBodyOutlineFillsItsBox() {

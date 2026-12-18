@@ -118,19 +118,17 @@ private enum Geo {
         return p
     }()
 
-    /// Rotates `path` by the pupil's tilt around the pupil's center.
-    static func tilted(_ path: Path, _ e: (cx: Double, cy: Double, w: Double, h: Double, r: Double, angle: Double)) -> Path {
-        path.applying(CGAffineTransform(translationX: e.cx, y: e.cy).rotated(by: e.angle).translatedBy(x: -e.cx, y: -e.cy))
+    static func polygon(_ pts: [(Double, Double)]) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: pts[0].0, y: pts[0].1))
+        for q in pts.dropFirst() { p.addLine(to: CGPoint(x: q.0, y: q.1)) }
+        p.closeSubpath()
+        return p
     }
 
     static let slits: Path = {
         var p = Path()
-        for e in CharacterGeometry.pupils {
-            var one = Path()
-            one.addRoundedRect(in: CGRect(x: e.cx - e.w / 2, y: e.cy - e.h / 2, width: e.w, height: e.h),
-                               cornerSize: CGSize(width: e.r, height: e.r), style: .continuous)
-            p.addPath(tilted(one, e))
-        }
+        for i in CharacterGeometry.pupils.indices { p.addPath(polygon(CharacterGeometry.pupilOutline(i))) }
         return p
     }()
 
@@ -142,10 +140,20 @@ private enum Geo {
             let half = e.w * 0.46
             one.move(to: CGPoint(x: e.cx - half, y: e.cy + 3.5))
             one.addQuadCurve(to: CGPoint(x: e.cx + half, y: e.cy + 3.5), control: CGPoint(x: e.cx, y: e.cy - 9))
-            p.addPath(tilted(one, e))
+            p.addPath(one.applying(CGAffineTransform(translationX: e.cx, y: e.cy).rotated(by: e.angle)
+                .translatedBy(x: -e.cx, y: -e.cy)))
         }
         return p
     }()
+
+    /// The soft highlight on the upper left of the body.
+    static let sheen: Path = {
+        let r = CGRect(x: 82 - 34, y: 48 - 22, width: 68, height: 44)
+        return Path(ellipseIn: r).applying(CGAffineTransform(translationX: 82, y: 48)
+            .rotated(by: -20 * .pi / 180).translatedBy(x: -82, y: -48))
+    }()
+    /// Only the upper part of the goggle, for the hairline highlight along its top rim.
+    static let visorTopBand = Path(CGRect(x: 40, y: 30, width: 150, height: 30))
 }
 
 struct DesignShape: Shape {
@@ -159,13 +167,78 @@ private let offVisor = Color(red: 0xE4 / 255, green: 0xE4 / 255, blue: 0xE8 / 25
 
 // MARK: - faces
 
-/// Black body with soft top-left light and a drop shadow.
+private func hex(_ v: UInt32, _ a: Double = 1) -> Color {
+    Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: a)
+}
+
+/// The face's own frame: exactly the body's box, so gradients line up with the body.
+private let bodyAspect = CharacterGeometry.bodyBox.w / CharacterGeometry.bodyBox.h
+
+/// Black body with a matte, inflated clay look: broad soft light on the upper left, deeper black
+/// toward the lower right, a soft rim light along the edge, a little light bounced up from below,
+/// and a soft shadow on the ground (the character floats slightly).
 private struct CharacterBody: View {
     var body: some View {
-        DesignShape(source: Geo.body)
-            .fill(RadialGradient(colors: [Color(red: 0.15, green: 0.15, blue: 0.17), ink, .black],
-                                 center: UnitPoint(x: 0.35, y: 0.25), startRadius: 0, endRadius: 60))
-            .shadow(color: .black.opacity(0.28), radius: 5, y: 4)
+        GeometryReader { g in
+            let k = g.size.height / CharacterGeometry.bodyBox.h // design units → points
+            let shape = DesignShape(source: Geo.body)
+            ZStack {
+                Ellipse()
+                    .fill(Color.black.opacity(0.18))
+                    .frame(width: 92 * k, height: 10 * k)
+                    .blur(radius: 3 * k)
+                    .offset(y: (171 - CharacterGeometry.bodyCenter.y) * k)
+                shape.fill(EllipticalGradient(stops: [
+                    .init(color: hex(0x46464E), location: 0), .init(color: hex(0x232328), location: 0.35),
+                    .init(color: hex(0x101013), location: 0.7), .init(color: hex(0x040405), location: 1),
+                ], center: UnitPoint(x: 0.36, y: 0.28), startRadiusFraction: 0, endRadiusFraction: 0.85))
+                ZStack {
+                    shape.stroke(Color.black, lineWidth: 22 * k)
+                        .offset(x: -6 * k, y: -7 * k).blur(radius: 7 * k).opacity(0.7)
+                    shape.stroke(LinearGradient(stops: [
+                        .init(color: hex(0xB4B4C0), location: 0), .init(color: hex(0x5A5A64), location: 0.4),
+                        .init(color: .clear, location: 0.75),
+                    ], startPoint: .topLeading, endPoint: UnitPoint(x: 0.7, y: 1)), lineWidth: 7 * k)
+                        .blur(radius: 3 * k).opacity(0.9)
+                    shape.stroke(LinearGradient(stops: [
+                        .init(color: .clear, location: 0.75), .init(color: hex(0x9A9AA6, 0.55), location: 1),
+                    ], startPoint: .top, endPoint: .bottom), lineWidth: 6 * k)
+                        .blur(radius: 3 * k)
+                    DesignShape(source: Geo.sheen).fill(Color.white.opacity(0.2)).blur(radius: 9 * k)
+                }
+                .mask(shape)
+            }
+        }
+    }
+}
+
+/// The white goggle, seated in the body like a separate lens: a thin seam on the body around it,
+/// a narrow rounded rim inside that shades from near-white on top to light gray underneath,
+/// and a hairline highlight along the top rim. The middle stays clean white.
+private struct Goggle: View {
+    var body: some View {
+        GeometryReader { g in
+            let k = g.size.height / CharacterGeometry.bodyBox.h
+            let visor = DesignShape(source: Geo.visor)
+            let box = CharacterGeometry.bodyBox
+            let top = (48 - box.y) / box.h, bottom = (77 - box.y) / box.h
+            ZStack {
+                visor.stroke(hex(0x3A3A42), lineWidth: 2 * k)
+                    .offset(y: 0.8 * k).blur(radius: 0.55 * k).opacity(0.7)
+                    .mask(DesignShape(source: Geo.body))
+                visor.fill(Color.white)
+                ZStack {
+                    visor.stroke(LinearGradient(colors: [hex(0xE9E9EE), hex(0xB9B9C3)],
+                                                startPoint: UnitPoint(x: 0.5, y: top), endPoint: UnitPoint(x: 0.5, y: bottom)),
+                                 lineWidth: 5.5 * k)
+                        .blur(radius: 0.55 * k)
+                    visor.stroke(Color.white, lineWidth: 1.4 * k)
+                        .offset(y: 2.2 * k).blur(radius: 0.55 * k)
+                        .mask(DesignShape(source: Geo.visorTopBand))
+                }
+                .mask(visor)
+            }
+        }
     }
 }
 
@@ -206,26 +279,23 @@ private struct IdleFace: View {
     var body: some View {
         ZStack {
             CharacterBody()
-            DesignShape(source: Geo.visor).fill(Color.white)
+            Goggle()
             Eyes(exploring: exploring, happy: happy, color: ink)
         }
+        .aspectRatio(bodyAspect, contentMode: .fit)
     }
 }
 
+/// One row of bars across the goggle whose heights flow left to right.
 private struct MeterEyes: Shape {
     let t: Double
     func path(in rect: CGRect) -> Path {
         var p = Path()
         let w = CharacterGeometry.meterBarWidth
-        let v = CharacterGeometry.visor
-        for eye in CharacterGeometry.pupils {
-            for bar in CharacterGeometry.meterBars(t: t) {
-                // Each bar sits on the goggle's curve.
-                let x = eye.cx + bar.dx
-                let y = CharacterGeometry.visorCenterY((x - v.cx) / v.halfWidth)
-                let r = CGRect(x: x - w / 2, y: y - bar.h / 2, width: w, height: bar.h)
-                p.addRoundedRect(in: r, cornerSize: CGSize(width: w / 2, height: w / 2))
-            }
+        let x0 = CharacterGeometry.visor.cx, y = CharacterGeometry.meterY
+        for bar in CharacterGeometry.meterBars(t: t) {
+            let r = CGRect(x: x0 + bar.dx - w / 2, y: y - bar.h / 2, width: w, height: bar.h)
+            p.addRoundedRect(in: r, cornerSize: CGSize(width: w / 2, height: w / 2))
         }
         return p.applying(Geo.transform(in: rect))
     }
@@ -240,6 +310,7 @@ private struct OffFace: View {
             DesignShape(source: Geo.visor).fill(offVisor)
             Eyes(happy: happy, color: offBody)
         }
+        .aspectRatio(bodyAspect, contentMode: .fit)
     }
 }
 
@@ -281,6 +352,7 @@ private struct ErrorFace: View {
                 .shadow(color: .white.opacity(0.6), radius: 2)
             }
         }
+        .aspectRatio(bodyAspect, contentMode: .fit)
     }
 }
 

@@ -71,64 +71,100 @@ public enum CharacterGeometry {
         (bodyCenter.x - bodyRadius.x, bodyCenter.y - bodyRadius.y, bodyRadius.x * 2, bodyRadius.y * 2)
     }
 
-    /// The white goggle: one band across the face that bends with the round body, as if seen
-    /// slightly from above (ends higher than the middle, a little thinner toward the sides).
-    public static let visor = (cx: 111.0, cy: 63.0, halfWidth: 40.0, thickness: 32.0, sag: 7.0, taper: 0.15)
+    /// The white goggle: a dome across the face, round on top and gently bowed underneath,
+    /// with softly rounded ends (as if the lens wraps the round body).
+    public static let visor = (cx: 111.0, halfWidth: 45.0, top: 25.0, bow: 4.0, baseY: 73.0, exponent: 2.4)
+    /// Height of the goggle's middle, between its top and bottom edges at the center.
+    public static var visorMidY: Double { visor.baseY - visor.top / 2 + visor.bow / 2 }
 
-    /// Height of the goggle's center line at `u` (-1 = left end, 1 = right end).
-    public static func visorCenterY(_ u: Double) -> Double { visor.cy + visor.sag * (1 - u * u) }
-    public static func visorThickness(_ u: Double) -> Double { visor.thickness * (1 - visor.taper * u * u) }
-    /// Slope (dy/dx) of the center line at `u`.
-    public static func visorSlope(_ u: Double) -> Double { -2 * visor.sag * u / visor.halfWidth }
-
-    /// Closed outline of the goggle: both long edges follow the curve, the ends are round caps.
-    public static func visorOutline(steps: Int = 40) -> [(Double, Double)] {
-        func point(_ u: Double) -> (Double, Double) { (visor.cx + u * visor.halfWidth, visorCenterY(u)) }
-        func normal(_ u: Double) -> (Double, Double) { // points down
-            let d = visorSlope(u), l = (d * d + 1).squareRoot()
-            return (-d / l, 1 / l)
-        }
-        var top: [(Double, Double)] = [], bottom: [(Double, Double)] = []
+    /// Closed outline of the goggle. The raw dome has two sharp corners where the round top
+    /// meets the bowed bottom; smoothing the evenly resampled outline rounds them off.
+    public static func visorOutline(steps: Int = 60, cornerRadius: Double = 4) -> [(Double, Double)] {
+        let v = visor
+        var raw: [(Double, Double)] = []
         for i in 0...steps {
             let u = -1 + 2 * Double(i) / Double(steps)
-            let p = point(u), n = normal(u), h = visorThickness(u) / 2
-            top.append((p.0 - n.0 * h, p.1 - n.1 * h))
-            bottom.append((p.0 + n.0 * h, p.1 + n.1 * h))
+            let k = pow(max(0, 1 - pow(abs(u), v.exponent)), 1 / v.exponent)
+            raw.append((v.cx + u * v.halfWidth, v.baseY - v.top * k))
         }
-        func cap(_ u: Double) -> [(Double, Double)] {
-            let p = point(u), n = normal(u), h = visorThickness(u) / 2
-            let start = u > 0 ? atan2(-n.1, -n.0) : atan2(n.1, n.0)
-            return (1..<steps).map { i in
-                let a = start + Double.pi * Double(i) / Double(steps)
-                return (p.0 + h * cos(a), p.1 + h * sin(a))
+        for i in 1..<steps {
+            let u = 1 - 2 * Double(i) / Double(steps)
+            raw.append((v.cx + u * v.halfWidth, v.baseY + v.bow * (1 - u * u)))
+        }
+        // Resample at an even spacing.
+        var lengths: [Double] = [], total = 0.0
+        for i in 0..<raw.count {
+            let a = raw[i], b = raw[(i + 1) % raw.count]
+            let d = ((b.0 - a.0) * (b.0 - a.0) + (b.1 - a.1) * (b.1 - a.1)).squareRoot()
+            lengths.append(d); total += d
+        }
+        let count = Int(total / 0.5)
+        var even: [(Double, Double)] = []
+        var seg = 0, acc = 0.0
+        for j in 0..<count {
+            let target = Double(j) * total / Double(count)
+            while acc + lengths[seg] < target { acc += lengths[seg]; seg += 1 }
+            let a = raw[seg], b = raw[(seg + 1) % raw.count]
+            let f = lengths[seg] > 0 ? (target - acc) / lengths[seg] : 0
+            even.append((a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f))
+        }
+        // Gaussian smoothing along the outline.
+        let sigma = cornerRadius / (total / Double(count))
+        let reach = Int(3 * sigma)
+        var weights: [Double] = []
+        for i in -reach...reach { weights.append(exp(-Double(i * i) / (2 * sigma * sigma))) }
+        let wsum = weights.reduce(0, +)
+        var out: [(Double, Double)] = []
+        for j in 0..<count {
+            var x = 0.0, y = 0.0
+            for i in -reach...reach {
+                let q = even[((j + i) % count + count) % count]
+                let w = weights[i + reach]
+                x += w * q.0; y += w * q.1
             }
-        }
-        return top + cap(1) + bottom.reversed() + cap(-1)
-    }
-    /// The two pupils: soft rounded rectangles sitting on the goggle's curve, tilted with it,
-    /// the outer sides a little narrower (center, size, corner radius, tilt in radians).
-    public static let pupils: [(cx: Double, cy: Double, w: Double, h: Double, r: Double, angle: Double)] = [-1.0, 1.0].map { side in
-        let u = 0.53 * side
-        return (cx: visor.cx + u * visor.halfWidth, cy: visorCenterY(u), w: 20 * (1 - 0.3 * u * u), h: 13, r: 5.5,
-                angle: atan(visorSlope(u)))
-    }
-
-    /// "Exploring" eyes: each eye becomes five rounded bars that bounce like a sound meter.
-    /// Returns, for each eye, the bars' x offsets from the eye center and their heights, in design units.
-    /// `t` is in seconds.
-    public static func meterBars(t: Double) -> [(dx: Double, h: Double)] {
-        let base: [Double] = [4.2, 12, 16, 12, 4.2] // dot, tall, tallest, tall, dot
-        let gap = 5.4
-        var out: [(dx: Double, h: Double)] = []
-        for i in 0..<5 {
-            let phase: Double = Double(i) * 0.9
-            let wave: Double = 0.5 + 0.5 * sin(2.0 * Double.pi * 1.6 * t + phase)
-            let scale: Double = i == 0 || i == 4 ? 1.0 : 0.55 + 0.45 * wave
-            out.append((dx: (Double(i) - 2.0) * gap, h: base[i] * scale))
+            out.append((x / wsum, y / wsum))
         }
         return out
     }
-    public static let meterBarWidth = 3.8
+
+    /// The two pupils: rounded on every side (superellipses), close together under the dome,
+    /// each tipped very slightly with the lens (center, size, roundness, tilt in radians).
+    public static let pupils: [(cx: Double, cy: Double, w: Double, h: Double, n: Double, angle: Double)] = [-1.0, 1.0].map { side in
+        (cx: visor.cx + 0.4 * side * visor.halfWidth, cy: 68.0, w: 20.0, h: 14.0, n: 3.0, angle: -side * 0.06)
+    }
+
+    /// Outline points of one pupil.
+    public static func pupilOutline(_ index: Int, steps: Int = 60) -> [(Double, Double)] {
+        let e = pupils[index]
+        let ca = cos(e.angle), sa = sin(e.angle)
+        return (0..<steps).map { i in
+            let t = 2 * Double.pi * Double(i) / Double(steps)
+            let c = cos(t), s = sin(t)
+            let px = e.w / 2 * copysign(pow(abs(c), 2 / e.n), c)
+            let py = e.h / 2 * copysign(pow(abs(s), 2 / e.n), s)
+            return (e.cx + px * ca - py * sa, e.cy + px * sa + py * ca)
+        }
+    }
+
+    /// "Exploring" eyes: one row of five rounded bars across the goggle, like a sound meter.
+    /// Dots at the ends, tallest in the middle, and a wave of heights flows left to right.
+    /// Returns each bar's x offset from the goggle center and its height; `t` is in seconds.
+    public static func meterBars(t: Double) -> [(dx: Double, h: Double)] {
+        let count = 5
+        let pitch = meterBarWidth + 5.6
+        var out: [(dx: Double, h: Double)] = []
+        for i in 0..<count {
+            let u: Double = (Double(i) - 2.0) / 2.0
+            let envelope: Double = 5.0 + 13.0 * pow(1.0 - u * u, 0.6)
+            let wave: Double = 0.5 + 0.5 * sin(2.0 * Double.pi * t - Double(i) * 1.1)
+            let h: Double = max(meterBarWidth, envelope * (0.35 + 0.65 * wave))
+            out.append((dx: (Double(i) - 2.0) * pitch, h: h))
+        }
+        return out
+    }
+    public static let meterBarWidth = 5.0
+    /// Height of the meter row's middle.
+    public static let meterY = 63.0
 
     /// Superellipse outline of the body, as points (closed).
     public static func bodyOutline(steps: Int = 160) -> [(Double, Double)] {
