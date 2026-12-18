@@ -1,7 +1,10 @@
 #if canImport(AppKit)
 import AppKit
 import ApplicationServices
+import OSLog
 import PointerCore
+
+let axTrace = Logger(subsystem: "ai.pointer.mac", category: "ax")
 
 /// Thin helpers over the macOS Accessibility API.
 /// Reading other apps' text requires the user to allow Pointer AI under
@@ -122,30 +125,45 @@ enum AX {
     }
 
     /// Text currently selected in the focused element, if the app exposes it.
-    static func selectedText() -> (text: String, element: AXUIElement)? {
+    static func selectedText(pid: pid_t? = nil) -> (text: String, element: AXUIElement)? {
         func nonEmpty(_ s: String?) -> String? {
             guard let s, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             return s
         }
-        // 1. The focused element's selected text (native apps, text views).
-        if let el = focusedElement(), !isSensitive(el) {
+        func fromFocused(_ el: AXUIElement, _ via: String) -> (String, AXUIElement)? {
+            if isSensitive(el) { return nil }
             if let s = nonEmpty(string(el, kAXSelectedTextAttribute)) { return (s, el) }
             if let s = nonEmpty(markerSelection(el)) { return (s, el) }
+            axTrace.info("selection: \(via, privacy: .public) focused role=\(role(el) ?? "-", privacy: .public) has none")
+            return nil
         }
+        // 1. The focused element, asked of the app itself (more reliable than the system-wide one
+        //    in Electron and web apps), then of the system.
+        if let pid {
+            let app = AXUIElementCreateApplication(pid)
+            if let el = element(app, kAXFocusedUIElementAttribute), let r = fromFocused(el, "app") { return r }
+        }
+        if let el = focusedElement(), let r = fromFocused(el, "system") { return r }
         // 2. Web pages (Chrome, Safari, Electron): the selection lives on the web area, reached from
         //    the element under the cursor, often only through text markers.
         if let start = element(at: axPoint(fromCocoa: NSEvent.mouseLocation)) {
             var el: AXUIElement? = start
-            for _ in 0..<12 {
+            var roles: [String] = []
+            for _ in 0..<15 {
                 guard let cur = el else { break }
                 if isSensitive(cur) { return nil }
+                let r = role(cur) ?? "-"
+                roles.append(r)
                 if let s = nonEmpty(string(cur, kAXSelectedTextAttribute)) { return (s, cur) }
-                if role(cur) == "AXWebArea" {
+                if r == "AXWebArea" {
                     if let s = nonEmpty(markerSelection(cur)) { return (s, cur) }
                     break
                 }
                 el = element(cur, kAXParentAttribute)
             }
+            axTrace.info("selection: under cursor \(roles.joined(separator: ">"), privacy: .public) has none")
+        } else {
+            axTrace.info("selection: nothing under cursor")
         }
         return nil
     }

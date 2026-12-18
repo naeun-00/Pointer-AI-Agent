@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var hotKey: HotKey?
     private var settingsWindow: NSWindow?
+    private let historyWindow = HistoryWindow()
     private var trustTimer: Timer?
     private lazy var togglePanel = TogglePanel(settings: settings, character: character)
     private var enabledSub: AnyCancellable?
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         hotKey = HotKey { [weak self] in self?.toggle() }
         tracker.onStatusChange = { [weak self] in self?.refreshIcon() }
+        overlay.onOpenHistory = { [weak self] in self?.openHistory() }
         togglePanel.show()
         if settings.token.isEmpty { openSettings() }
         // The on-screen toggle, the menu and ⌥⇧P all flip `settings.enabled`.
@@ -116,6 +118,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self
             menu.addItem(item)
         }
+        let historyItem = NSMenuItem(title: "지난 답변 보기…", action: #selector(openHistory), keyEquivalent: "y")
+        historyItem.target = self
+        menu.addItem(historyItem)
         let settingsItem = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -134,6 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openAX() { AX.openAccessibilitySettings() }
+
+    @objc func openHistory() { historyWindow.open() }
 
     @objc func openSettings() {
         if settingsWindow == nil {

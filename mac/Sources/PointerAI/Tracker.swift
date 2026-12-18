@@ -24,6 +24,7 @@ final class Tracker {
     private var lastBlockId: String?
     /// Where the last press started, and the readable text there, to recognize drags over text.
     private var pressStart: (point: NSPoint, block: Block?)?
+    private var lastMouseUp = Date.distantPast
     private var currentApp: (name: String, bundleId: String, pid: pid_t)?
     private var currentWindowTitle = ""
     private let minGap: TimeInterval = 5
@@ -123,9 +124,12 @@ final class Tracker {
         guard appAllowed else { return }
         character.noteActivity()
         if overlay.bubbleContains(NSEvent.mouseLocation) { return }
+        // One click can arrive twice from the global monitor; handle it once.
+        if Date().timeIntervalSince(lastMouseUp) < 0.03 { return }
+        lastMouseUp = Date()
         let press = pressStart
         pressStart = nil
-        guard let sel = AX.selectedText() else {
+        guard let sel = AX.selectedText(pid: currentApp?.pid) else {
             // Some apps don't expose their selection. A drag across readable text still tells us
             // which passage the user marked, so count that passage as the selection.
             let p = NSEvent.mouseLocation
@@ -216,9 +220,14 @@ final class Tracker {
                 if r.show, self.running {
                     self.lastShown = Date()
                     // Anchor to where the user was when the behavior was detected (where the dot appeared).
-                    self.overlay.show(r, at: cursor) { question, history in
+                    let entry = HistoryEntry(source: body.page.title, kind: r.kind, title: r.title,
+                                             body: r.body, suggestions: r.suggestions)
+                    HistoryStore.shared.add(entry)
+                    self.overlay.show(r, at: cursor, ask: { question, history in
                         try await client.ask(AskRequest(context: body, bubble: r, history: history, question: question))
-                    }
+                    }, onAnswer: { turn in
+                        HistoryStore.shared.addTurn(HistoryTurn(question: turn.question, answer: turn.answer), to: entry.id)
+                    })
                 }
             } catch PointerClientError.http(401) {
                 self.lastError = "접속 토큰이 맞지 않아요."

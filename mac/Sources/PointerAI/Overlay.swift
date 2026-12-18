@@ -53,14 +53,20 @@ final class Overlay {
     }
 
     /// Shows a bubble. `ask` answers a question typed into it, given the earlier questions and answers.
+    /// Opens the history window; set by the app.
+    var onOpenHistory: (() -> Void)?
+
     func show(_ r: Inference, at cursor: NSPoint,
-              ask: @escaping (String, [AskRequest.Turn]) async throws -> String) {
+              ask: @escaping (String, [AskRequest.Turn]) async throws -> String,
+              onAnswer: @escaping (AskRequest.Turn) -> Void = { _ in }) {
         // A fresh hosting view per bubble: its fitting size is correct immediately,
         // unlike an existing view waiting for SwiftUI's next update pass.
         isEngaged = false
         let view = BubbleView(inference: r,
                               ask: ask,
                               onClose: { [weak self] in self?.hide() },
+                              onHistory: { [weak self] in self?.onOpenHistory?() },
+                              onAnswer: onAnswer,
                               onEngage: { [weak self] in self?.isEngaged = true },
                               onResize: { [weak self] size in self?.resizeBubble(to: size) })
         let hosting = NSHostingView(rootView: view)
@@ -165,6 +171,8 @@ struct BubbleView: View {
     let inference: Inference
     let ask: (String, [AskRequest.Turn]) async throws -> String
     let onClose: () -> Void
+    let onHistory: () -> Void
+    let onAnswer: (AskRequest.Turn) -> Void
     let onEngage: () -> Void
     let onResize: (CGSize) -> Void
     @State private var copied = false
@@ -193,6 +201,13 @@ struct BubbleView: View {
                     .background(Capsule().fill(accent))
                 Text(r.title).font(.system(size: 13, weight: .semibold))
                 Spacer(minLength: 8)
+                Button(action: onHistory) {
+                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 12))
+                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundColor(ink2)
+                .help("지난 답변 보기")
+                .accessibilityLabel("지난 답변 보기")
                 Button(action: onClose) { Text("×").font(.system(size: 14)) }
                     .buttonStyle(.plain).foregroundColor(ink2)
                     .accessibilityLabel("닫기")
@@ -359,7 +374,9 @@ struct BubbleView: View {
         Task { @MainActor in
             do {
                 let a = try await ask(q, history)
-                turns.append(.init(question: q, answer: a))
+                let turn = AskRequest.Turn(question: q, answer: a)
+                turns.append(turn)
+                onAnswer(turn)
             } catch PointerClientError.http(422) {
                 errorText = "이 질문에는 답하기 어려워요. 다르게 물어봐 주세요."
                 question = q
