@@ -33,6 +33,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" "$APP"
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --sign "$SIGN_IDENTITY" "$APP"
+else
+  # Ad-hoc signature with a fixed designated requirement, so the Accessibility
+  # permission can survive rebuilds during development.
+  codesign --force --options runtime --sign - --identifier ai.pointer.mac \
+    -r='designated => identifier "ai.pointer.mac"' "$APP"
+fi
 echo "Built $APP"
 echo "Run: open $APP"
