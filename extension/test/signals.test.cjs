@@ -52,14 +52,13 @@ test("visiting three different blocks is not a comparison", () => {
   assert.equal(result, null);
 });
 
-test("selecting the same passage three times triggers repeated_selection", () => {
+test("selecting the same passage twice triggers repeated_selection", () => {
   const d = new SignalDetector();
   assert.equal(d.select("데이터 무제한", 0), null);
-  assert.equal(d.select("데이터가 무제한입니다", 5000), null);
-  const r = d.select("데이터 무제한", 9000);
+  const r = d.select("데이터가 무제한입니다", 5000);
   assert.ok(r && r.trigger);
   assert.equal(r.signal.type, "repeated_selection");
-  assert.equal(r.signal.count, 3);
+  assert.equal(r.signal.count, 2);
 });
 
 test("selections outside the window don't count", () => {
@@ -90,8 +89,7 @@ test("context carries recent signals", () => {
   d.move(0, 0, 0, A);
   d.move(300, 300, 2500, null); // closes a 2.5s dwell as context
   d.select("x y z", 3000);
-  d.select("x y z", 4000);
-  const r = d.select("x y z", 5000);
+  const r = d.select("x y z", 4000);
   assert.deepEqual(r.context.map((s) => s.type), ["dwell", "repeated_selection"]);
 });
 

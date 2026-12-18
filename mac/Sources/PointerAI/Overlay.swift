@@ -57,9 +57,11 @@ final class Overlay {
               ask: @escaping (String, [AskRequest.Turn]) async throws -> String) {
         // A fresh hosting view per bubble: its fitting size is correct immediately,
         // unlike an existing view waiting for SwiftUI's next update pass.
+        isEngaged = false
         let view = BubbleView(inference: r,
                               ask: ask,
                               onClose: { [weak self] in self?.hide() },
+                              onEngage: { [weak self] in self?.isEngaged = true },
                               onResize: { [weak self] size in self?.resizeBubble(to: size) })
         let hosting = NSHostingView(rootView: view)
         var size = hosting.fittingSize
@@ -98,10 +100,16 @@ final class Overlay {
     }
 
     func hide() {
+        isEngaged = false
         bubblePanel.orderOut(nil)
     }
 
     var isShowing: Bool { bubblePanel.isVisible }
+    /// True once the user starts using the open bubble (clicks the question field or asks something).
+    /// An untouched bubble is simply replaced when a new behavior is detected.
+    private(set) var isEngaged = false
+    /// Whether a screen point (Cocoa coordinates) is over the open bubble.
+    func bubbleContains(_ p: NSPoint) -> Bool { bubblePanel.isVisible && bubblePanel.frame.contains(p) }
 }
 
 private let kindLabel = ["compare": "비교", "rephrase": "표현", "explain": "설명", "related": "관련 정보"]
@@ -159,6 +167,7 @@ struct BubbleView: View {
     let inference: Inference
     let ask: (String, [AskRequest.Turn]) async throws -> String
     let onClose: () -> Void
+    let onEngage: () -> Void
     let onResize: (CGSize) -> Void
     @State private var copied = false
     @State private var turns: [AskRequest.Turn] = []
@@ -292,6 +301,7 @@ struct BubbleView: View {
                     .font(.system(size: Field.font))
                     .foregroundColor(Field.text)
                     .focused($focused)
+                    .onChange(of: focused) { f in if f { onEngage() } }
                     .disabled(pending != nil)
                     .onSubmit(send)
                     .onChange(of: question) { q in
@@ -332,6 +342,7 @@ struct BubbleView: View {
     private func send() {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard pending == nil, !q.isEmpty else { return }
+        onEngage()
         pending = q
         question = ""
         errorText = nil

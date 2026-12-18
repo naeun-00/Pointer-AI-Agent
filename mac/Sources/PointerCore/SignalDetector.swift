@@ -7,10 +7,10 @@ public final class SignalDetector {
     public struct Options: Sendable {
         public var dwellRadius: Double = 28
         public var dwellMs: Double = 1800 // recorded as context
-        public var dwellTriggerMs: Double = 4500 // asks the model on its own
+        public var dwellTriggerMs: Double = 3000 // asks the model on its own
         public var settleMs: Double = 600 // hover this long to "visit" a block
         public var selectionWindowMs: Double = 90_000
-        public var selectionRepeats = 3
+        public var selectionRepeats = 2
         public var compareWindowMs: Double = 60_000
         public var compareSwitches = 4
         public var windowCompareWindowMs: Double = 90_000

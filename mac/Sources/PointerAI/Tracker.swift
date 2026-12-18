@@ -1,6 +1,11 @@
 #if canImport(AppKit)
 import AppKit
+import OSLog
 import PointerCore
+
+/// Detection diagnostics. Never logs text, only kinds, lengths and timings:
+/// `log show --last 10m --info --predicate 'subsystem == "ai.pointer.mac"'`
+private let trace = Logger(subsystem: "ai.pointer.mac", category: "tracker")
 
 /// Watches the cursor, selections, text edits and window switches across all apps
 /// while the toggle is on, and asks the server when a signal is strong enough.
@@ -16,9 +21,10 @@ final class Tracker {
     private var lastShown = Date.distantPast
     private var lastWindowPoll = Date.distantPast
     private var lastFocusedField: String?
+    private var lastBlockId: String?
     private var currentApp: (name: String, bundleId: String, pid: pid_t)?
     private var currentWindowTitle = ""
-    private let minGap: TimeInterval = 8
+    private let minGap: TimeInterval = 5
     private(set) var running = false
     /// Last error from the server, shown in the menu.
     private(set) var lastError: String?
@@ -37,6 +43,7 @@ final class Tracker {
     func start() {
         guard !running else { return }
         running = true
+        trace.notice("start trusted=\(AX.isTrusted, privacy: .public)")
         let mouse = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
             self?.onMove()
         }
@@ -92,16 +99,29 @@ final class Tracker {
         lastMove = Date()
         character.noteActivity()
         let p = NSEvent.mouseLocation
-        if overlay.isShowing { return } // don't read our own bubble or nag while it is up
+        if overlay.bubbleContains(p) { return } // don't read our own bubble
         let block = AX.block(at: AX.axPoint(fromCocoa: p))
+        if block?.id != lastBlockId {
+            lastBlockId = block?.id
+            trace.info("block \(block == nil ? "none" : "len=\(block!.text.count)", privacy: .public) app=\(self.currentApp?.bundleId ?? "-", privacy: .public)")
+        }
         handle(detector.move(x: p.x, y: p.y, t: now, block: block))
     }
 
     private func onMouseUp(clicks: Int) {
         guard appAllowed else { return }
         character.noteActivity()
-        guard let sel = AX.selectedText(), !AX.isEditable(sel.element) else { return }
+        if overlay.bubbleContains(NSEvent.mouseLocation) { return }
+        guard let sel = AX.selectedText() else {
+            trace.info("mouseUp: no selection readable app=\(self.currentApp?.bundleId ?? "-", privacy: .public)")
+            return
+        }
+        guard !AX.isEditable(sel.element) else {
+            trace.info("mouseUp: selection is in an editable field, skipped")
+            return
+        }
         let text = Privacy.clean(sel.text)
+        trace.info("selection len=\(text.count, privacy: .public)")
         handle(detector.select(text, t: now, block: AX.block(at: AX.axPoint(fromCocoa: NSEvent.mouseLocation))))
     }
 
@@ -137,9 +157,13 @@ final class Tracker {
     // MARK: - inference
 
     private func handle(_ trigger: Trigger?) {
-        // While a bubble is open it stays put (until ×), so don't start another request.
-        guard let trigger, running, !inFlight, !overlay.isShowing, Date().timeIntervalSince(lastShown) >= minGap,
-              let app = currentApp else { return }
+        guard let trigger else { return }
+        trace.notice("trigger \(trigger.signal.kind, privacy: .public)")
+        // A bubble the user is using (typing a question) stays; an untouched one is replaced.
+        guard running, let app = currentApp else { return }
+        if inFlight { trace.notice("skip: request in flight"); return }
+        if overlay.isEngaged { trace.notice("skip: user is using the bubble"); return }
+        if Date().timeIntervalSince(lastShown) < minGap { trace.notice("skip: too soon after last bubble"); return }
         guard let client = settings.client else {
             lastError = "설정에서 서버 주소와 접속 토큰을 입력해 주세요."
             onStatusChange?()
@@ -158,8 +182,10 @@ final class Tracker {
                 self.overlay.thinking(false, at: cursor)
                 self.character.setLoading(false)
             }
+            let started = Date()
             do {
                 let r = try await client.infer(body)
+                trace.notice("infer show=\(r.show, privacy: .public) kind=\(r.kind, privacy: .public) ms=\(Int(Date().timeIntervalSince(started) * 1000), privacy: .public)")
                 self.lastError = nil
                 let f = DateFormatter()
                 f.timeStyle = .short
@@ -178,6 +204,7 @@ final class Tracker {
             } catch PointerClientError.http(429) {
                 self.lastError = "요청이 많아 잠시 쉬고 있어요."
             } catch {
+                trace.error("infer failed: \(String(describing: error), privacy: .public)")
                 self.lastError = "서버에 연결하지 못했어요."
                 self.character.showError()
             }

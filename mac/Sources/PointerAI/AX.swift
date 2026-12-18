@@ -123,10 +123,40 @@ enum AX {
 
     /// Text currently selected in the focused element, if the app exposes it.
     static func selectedText() -> (text: String, element: AXUIElement)? {
-        guard let el = focusedElement(), !isSensitive(el),
-              let s = string(el, kAXSelectedTextAttribute), !s.trimmingCharacters(in: .whitespaces).isEmpty
+        func nonEmpty(_ s: String?) -> String? {
+            guard let s, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return s
+        }
+        // 1. The focused element's selected text (native apps, text views).
+        if let el = focusedElement(), !isSensitive(el) {
+            if let s = nonEmpty(string(el, kAXSelectedTextAttribute)) { return (s, el) }
+            if let s = nonEmpty(markerSelection(el)) { return (s, el) }
+        }
+        // 2. Web pages (Chrome, Safari, Electron): the selection lives on the web area, reached from
+        //    the element under the cursor, often only through text markers.
+        if let start = element(at: axPoint(fromCocoa: NSEvent.mouseLocation)) {
+            var el: AXUIElement? = start
+            for _ in 0..<12 {
+                guard let cur = el else { break }
+                if isSensitive(cur) { return nil }
+                if let s = nonEmpty(string(cur, kAXSelectedTextAttribute)) { return (s, cur) }
+                if role(cur) == "AXWebArea" {
+                    if let s = nonEmpty(markerSelection(cur)) { return (s, cur) }
+                    break
+                }
+                el = element(cur, kAXParentAttribute)
+            }
+        }
+        return nil
+    }
+
+    /// Selected text through text markers (WebKit and Chromium web areas).
+    private static func markerSelection(_ el: AXUIElement) -> String? {
+        guard let range = value(el, "AXSelectedTextMarkerRange") else { return nil }
+        var out: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(el, "AXStringForTextMarkerRange" as CFString, range, &out) == .success
         else { return nil }
-        return (s, el)
+        return out as? String
     }
 
     /// The paragraph around the caret in an editable element (whole documents are never sent).
@@ -154,7 +184,9 @@ enum AX {
     /// Chromium and Electron apps build their accessibility tree only when asked.
     static func enableAppAccessibility(pid: pid_t) {
         let app = AXUIElementCreateApplication(pid)
+        // Chromium/Electron build their accessibility tree only when asked.
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
     }
 }
 #endif

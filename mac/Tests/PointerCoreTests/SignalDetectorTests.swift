@@ -50,9 +50,9 @@ final class SignalDetectorTests: XCTestCase {
     func testRepeatedSelection() {
         let d = SignalDetector()
         XCTAssertNil(d.select("데이터 무제한", t: 0))
-        XCTAssertNil(d.select("데이터가 무제한입니다", t: 5000))
-        let r = d.select("데이터 무제한", t: 9000)
-        XCTAssertEqual(r?.signal, .repeatedSelection(text: "데이터가 무제한입니다", count: 3))
+        let r = d.select("데이터가 무제한입니다", t: 5000) // the second time is enough
+        XCTAssertEqual(r?.signal, .repeatedSelection(text: "데이터가 무제한입니다", count: 2))
+        XCTAssertNil(d.select("데이터 무제한", t: 9000), "the same passage doesn't fire again right away")
     }
 
     func testSelectionWindow() {
@@ -96,8 +96,7 @@ final class SignalDetectorTests: XCTestCase {
         _ = d.move(x: 0, y: 0, t: 0, block: A)
         _ = d.move(x: 300, y: 300, t: 2500, block: nil)
         _ = d.select("x y z", t: 3000)
-        _ = d.select("x y z", t: 4000)
-        let r = d.select("x y z", t: 5000)
+        let r = d.select("x y z", t: 4000) // the second time is enough
         XCTAssertEqual(r?.context.map(\.kind), ["dwell", "repeated_selection"])
         d.reset()
         XCTAssertEqual(d.context(at: 6000), [])

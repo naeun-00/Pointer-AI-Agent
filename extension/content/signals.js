@@ -8,10 +8,10 @@
   const DEFAULTS = {
     dwellRadiusPx: 28,
     dwellMs: 1800, // recorded as context
-    dwellTriggerMs: 4500, // long enough to ask the model on its own
+    dwellTriggerMs: 3000, // long enough to ask the model on its own
     settleMs: 600, // hover this long to count as "visiting" a block
     selectionWindowMs: 90_000,
-    selectionRepeats: 3,
+    selectionRepeats: 2,
     compareWindowMs: 60_000,
     compareSwitches: 4,
     editPauseMs: 1500,
