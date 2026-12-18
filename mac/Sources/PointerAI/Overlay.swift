@@ -156,23 +156,23 @@ private let ink3 = hex(0x6D7882)
 
 /// Type sizes (KRDS scale; nothing in the bubble is smaller than 14pt).
 private enum Type {
-    static let title: CGFloat = 17  // KRDS body-medium, bold
-    static let body: CGFloat = 15   // KRDS body-small
-    static let small: CGFloat = 14  // KRDS label / detail, the minimum
+    static let title: CGFloat = 15  // bold
+    static let body: CGFloat = 14
+    static let small: CGFloat = 14  // the minimum
 }
 
 /// Spacing on KRDS's 4pt scale.
 private enum Space {
-    static let side: CGFloat = 20   // left and right inside the bubble
-    static let item: CGFloat = 12   // between items in a section
+    static let side: CGFloat = 16   // left and right inside the bubble
+    static let item: CGFloat = 8    // between items in a section
 }
 
 /// The question composer. It keeps KRDS's text-input rules (a visible label, placeholder only as an
 /// example, a visible focus state, an error message under the field) in a softer card style:
 /// rounded corners, a faint edge and a light shadow instead of a dark outline.
 private enum Field {
-    static let radius: CGFloat = 16
-    static let font: CGFloat = 15
+    static let radius: CGFloat = 12
+    static let font: CGFloat = 14
     static let surface = Color.white
     static let placeholder = hex(0x8A949E)
     static let text = hex(0x1E2124)
@@ -235,8 +235,8 @@ struct BubbleView: View {
                 Text(kindLabel[r.kind] ?? "Pointer")
                     .font(.system(size: Type.small, weight: .semibold))
                     .foregroundColor(.white)
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
+                    .padding(.horizontal, 7)
+                    .frame(height: 22)
                     .background(Capsule().fill(accent))
                     .fixedSize()
                 Text(r.title)
@@ -244,14 +244,12 @@ struct BubbleView: View {
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
-                    headerButton(copiedAll ? "checkmark" : "doc.on.doc",
-                                 label: copiedAll ? "복사했어요" : "전체 복사", action: copyAll)
                     headerButton("clock.arrow.circlepath", label: "지난 답변 보기", action: onHistory)
                     headerButton("xmark", label: "닫기", action: onClose)
                 }
             }
             .frame(minHeight: 32)
-            .padding(.horizontal, Space.side).padding(.vertical, 14)
+            .padding(.leading, Space.side).padding(.trailing, 8).padding(.vertical, 8)
             .background(WindowDragArea()) // grab the header to move the bubble
             separator
             // Content: the nudge, its suggestions and any follow-up answers
@@ -262,6 +260,18 @@ struct BubbleView: View {
                 .foregroundColor(ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled) // drag to select part or all of it, then ⌘C
+            // Actions under the text, like a chat reply: copy everything in the bubble.
+            Button(action: copyAll) {
+                Image(systemName: copiedAll ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(ink3)
+            .help(copiedAll ? "복사했어요" : "전체 복사")
+            .accessibilityLabel(copiedAll ? "복사했어요" : "전체 복사")
+            .padding(.leading, -7).padding(.vertical, -4)
             ForEach(r.suggestions, id: \.self) { s in
                 Button {
                     NSPasteboard.general.clearContents()
@@ -279,19 +289,19 @@ struct BubbleView: View {
             }
             conversation
             }
-            .padding(.horizontal, Space.side).padding(.top, 20).padding(.bottom, 24)
+            .padding(.horizontal, Space.side).padding(.top, 14).padding(.bottom, 14)
             // Question
             questionField
-                .padding(.horizontal, Space.side).padding(.bottom, 20)
+                .padding(.horizontal, Space.side).padding(.bottom, 16)
         }
         .foregroundColor(ink)
-        .frame(width: 360, alignment: .leading)
+        .frame(width: 280, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white)
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white)
         )
         // A faint hairline so the dark edge still reads on dark windows, and a soft, wide shadow
         // (a tight contact shadow plus a large diffuse one) like a floating popover.
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
         .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
         .shadow(color: .black.opacity(0.14), radius: 18, y: 10)
@@ -304,8 +314,8 @@ struct BubbleView: View {
     private func headerButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: 32, height: 32)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -322,7 +332,7 @@ struct BubbleView: View {
     /// Earlier questions and answers in this bubble.
     @ViewBuilder private var conversation: some View {
         if !turns.isEmpty || pending != nil {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 // The last three exchanges; older ones still go to the server as context.
                 ForEach(Array(turns.suffix(3).enumerated()), id: \.offset) { _, t in
                     turn(question: t.question, answer: Text(t.answer))
@@ -353,7 +363,7 @@ struct BubbleView: View {
 
     /// KRDS text input: visible label, the field with a send button, and an error line below when sending fails.
     private var questionField: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("더 궁금한 점이 있나요?")
                 .font(.system(size: Type.body, weight: .semibold))
                 .foregroundColor(ink2)
@@ -385,7 +395,7 @@ struct BubbleView: View {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(canSend ? .white : ink3)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 28, height: 28)
                             .background(Circle().fill(canSend ? ink : Color.black.opacity(0.06)))
                             .frame(width: 36, height: 36)
                             .contentShape(Circle())
@@ -396,7 +406,7 @@ struct BubbleView: View {
                     .animation(.easeOut(duration: 0.15), value: canSend)
                 }
             }
-            .padding(.leading, 16).padding(.trailing, 8).padding(.top, 14).padding(.bottom, 8)
+            .padding(.leading, 12).padding(.trailing, 6).padding(.top, 10).padding(.bottom, 6)
             .background(RoundedRectangle(cornerRadius: Field.radius, style: .continuous).fill(Field.surface))
             .overlay(
                 RoundedRectangle(cornerRadius: Field.radius, style: .continuous)
