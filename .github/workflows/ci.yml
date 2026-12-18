@@ -21,3 +21,16 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm test
+  mac:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: mac } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build
+      - run: swift test
+      - run: ./scripts/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PointerAI-app
+          path: mac/build/PointerAI.app
