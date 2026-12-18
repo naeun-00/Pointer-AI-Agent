@@ -73,9 +73,11 @@ public enum CharacterGeometry {
 
     /// The white goggle mask.
     public static let visor = "M66 70 C66 58 77 53 92 53 C101 53 106 55 109 58 C113 55 118 53 128 53 C144 53 155 60 155 71 C155 82 146 87 132 87 C122 87 115 85 110 81 C105 85 99 86 89 86 C75 86 66 81 66 70 Z"
-    /// The two dark slits inside the mask.
-    public static let leftSlit = "M80 70.5 C80 67.5 85 66 92 65.5 C100 65 104 66.5 104 69.5 C104 72.5 100 73.5 92 73.5 C85 73.5 80 73 80 70.5 Z"
-    public static let rightSlit = "M117 71 C117 68 121 66.5 128 66.5 C136 66.5 141 69 141 72 C141 74.5 136 75 128 75 C121 75 117 73.5 117 71 Z"
+    /// The two pupils inside the mask: soft rounded rectangles (center, size, corner radius).
+    public static let pupils: [(cx: Double, cy: Double, w: Double, h: Double, r: Double)] = [
+        (cx: 89, cy: 70, w: 20, h: 13, r: 5.5),
+        (cx: 132, cy: 70, w: 20, h: 13, r: 5.5),
+    ]
 
     /// Superellipse outline of the body, as points (closed).
     public static func bodyOutline(steps: Int = 160) -> [(Double, Double)] {

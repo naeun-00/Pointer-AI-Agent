@@ -85,8 +85,11 @@ private enum Geo {
     }()
     static let visor = path(SVGPath.parse(CharacterGeometry.visor))
     static let slits: Path = {
-        var p = path(SVGPath.parse(CharacterGeometry.leftSlit))
-        p.addPath(path(SVGPath.parse(CharacterGeometry.rightSlit)))
+        var p = Path()
+        for e in CharacterGeometry.pupils {
+            p.addRoundedRect(in: CGRect(x: e.cx - e.w / 2, y: e.cy - e.h / 2, width: e.w, height: e.h),
+                             cornerSize: CGSize(width: e.r, height: e.r), style: .continuous)
+        }
         return p
     }()
 }

@@ -12,7 +12,7 @@ final class CharacterGeometryTests: XCTestCase {
     }
 
     func testCharacterPathsParseAndClose() {
-        for d in [CharacterGeometry.visor, CharacterGeometry.leftSlit, CharacterGeometry.rightSlit] {
+        for d in [CharacterGeometry.visor] {
             let c = SVGPath.parse(d)
             XCTAssertGreaterThan(c.count, 3)
             XCTAssertEqual(c.last, .close)
@@ -20,7 +20,7 @@ final class CharacterGeometryTests: XCTestCase {
         }
     }
 
-    func testSlitsSitInsideVisorAndVisorInsideBody() {
+    func testPupilsSitInsideVisorAndVisorInsideBody() {
         func xs(_ d: String) -> [Double] {
             SVGPath.parse(d).flatMap { cmd -> [Double] in
                 switch cmd {
@@ -30,9 +30,13 @@ final class CharacterGeometryTests: XCTestCase {
                 }
             }
         }
-        let visor = xs(CharacterGeometry.visor), left = xs(CharacterGeometry.leftSlit), right = xs(CharacterGeometry.rightSlit)
-        XCTAssertGreaterThan(left.min()!, visor.min()!)
-        XCTAssertLessThan(right.max()!, visor.max()!)
+        let visor = xs(CharacterGeometry.visor)
+        let p = CharacterGeometry.pupils
+        XCTAssertEqual(p.count, 2)
+        XCTAssertGreaterThan(p[0].cx - p[0].w / 2, visor.min()!)
+        XCTAssertLessThan(p[1].cx + p[1].w / 2, visor.max()!)
+        XCTAssertLessThan(p[0].cx + p[0].w / 2, p[1].cx - p[1].w / 2) // two separate eyes
+        XCTAssertTrue(p.allSatisfy { $0.r * 2 <= $0.h })
         let box = CharacterGeometry.bodyBox
         XCTAssertGreaterThan(visor.min()!, box.x)
         XCTAssertLessThan(visor.max()!, box.x + box.w)
