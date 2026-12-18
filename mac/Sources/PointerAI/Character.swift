@@ -103,7 +103,7 @@ private let offVisor = Color(red: 0xE4 / 255, green: 0xE4 / 255, blue: 0xE8 / 25
 // MARK: - faces
 
 /// Black body with soft top-left light and a drop shadow.
-private struct Body: View {
+private struct CharacterBody: View {
     var body: some View {
         DesignShape(source: Geo.body)
             .fill(RadialGradient(colors: [Color(red: 0.15, green: 0.15, blue: 0.17), ink, .black],
@@ -116,7 +116,7 @@ private struct Body: View {
 private struct IdleFace: View {
     var body: some View {
         ZStack {
-            Body()
+            CharacterBody()
             DesignShape(source: Geo.visor).fill(Color.white)
             DesignShape(source: Geo.slits).fill(ink)
         }
@@ -140,7 +140,7 @@ private struct ErrorFace: View {
         GeometryReader { g in
             let h = g.size.height
             ZStack {
-                Body()
+                CharacterBody()
                 DesignShape(source: Geo.body)
                     .fill(RadialGradient(colors: [Color(red: 0.48, green: 0.08, blue: 0.06), .clear],
                                          center: UnitPoint(x: 0.5, y: 0.9), startRadius: 0, endRadius: h * 0.55))
