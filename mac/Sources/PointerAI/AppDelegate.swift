@@ -23,6 +23,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         apply()
     }
 
+    /// Opening the app again (Finder, Spotlight, `open`) shows the settings window,
+    /// so it stays reachable even when the menu bar icon is hidden behind the notch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return true
+    }
+
     // MARK: - toggle
 
     @objc func toggle() {
@@ -63,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let image = NSImage(systemSymbolName: name, accessibilityDescription: "Pointer AI")
         image?.isTemplate = true
         statusItem.button?.image = image
+        statusItem.button?.title = image == nil ? "P" : "" // never leave the item blank
+        statusItem.button?.toolTip = on ? "Pointer AI 켜짐" : "Pointer AI 꺼짐"
         statusItem.button?.appearsDisabled = !on
     }
 
