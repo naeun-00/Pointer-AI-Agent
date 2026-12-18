@@ -93,6 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if let err = tracker.lastError, settings.enabled {
             menu.addItem(.separator())
             menu.addItem(NSMenuItem(title: err, action: nil, keyEquivalent: ""))
+        } else if let result = tracker.lastResult, settings.enabled {
+            menu.addItem(.separator())
+            menu.addItem(NSMenuItem(title: "최근: \(result)", action: nil, keyEquivalent: ""))
         }
 
         menu.addItem(.separator())

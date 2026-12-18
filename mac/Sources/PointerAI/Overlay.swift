@@ -8,7 +8,6 @@ import SwiftUI
 final class Overlay {
     private let bubblePanel: NSPanel
     private let dotPanel: NSPanel
-    private let model = BubbleModel()
     private var hideTimer: Timer?
 
     init() {
@@ -17,11 +16,6 @@ final class Overlay {
         dotPanel.ignoresMouseEvents = true
         dotPanel.hasShadow = false
         dotPanel.contentView = NSHostingView(rootView: ThinkingDot())
-
-        let view = BubbleView(model: model,
-                              onClose: { [weak self] in self?.hide() },
-                              onHover: { [weak self] inside in inside ? self?.hideTimer?.invalidate() : self?.armHide() })
-        bubblePanel.contentView = NSHostingView(rootView: view)
     }
 
     private static func makePanel(size: NSSize) -> NSPanel {
@@ -49,11 +43,16 @@ final class Overlay {
     }
 
     func show(_ r: Inference, at cursor: NSPoint) {
-        model.inference = r
-        model.hint = r.suggestions.isEmpty ? "" : "누르면 복사돼요"
-        guard let hosting = bubblePanel.contentView else { return }
-        hosting.layoutSubtreeIfNeeded()
-        let size = hosting.fittingSize
+        // A fresh hosting view per bubble: its fitting size is correct immediately,
+        // unlike an existing view waiting for SwiftUI's next update pass.
+        let view = BubbleView(inference: r,
+                              onClose: { [weak self] in self?.hide() },
+                              onHover: { [weak self] inside in inside ? self?.hideTimer?.invalidate() : self?.armHide() })
+        let hosting = NSHostingView(rootView: view)
+        var size = hosting.fittingSize
+        if size.width < 10 || size.height < 10 { size = NSSize(width: 300, height: 120) }
+        hosting.frame = NSRect(origin: .zero, size: size)
+        bubblePanel.contentView = hosting
         let screen = NSScreen.screens.first { NSMouseInRect(cursor, $0.frame, false) } ?? NSScreen.main
         let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var x = cursor.x + 18
@@ -80,22 +79,22 @@ final class Overlay {
     }
 }
 
-final class BubbleModel: ObservableObject {
-    @Published var inference: Inference?
-    @Published var hint = ""
-}
-
 private let kindLabel = ["compare": "비교", "rephrase": "표현", "explain": "설명", "related": "관련 정보"]
 private let accent = Color(red: 0.43, green: 0.37, blue: 0.99)
 
 struct BubbleView: View {
-    @ObservedObject var model: BubbleModel
+    let inference: Inference
     let onClose: () -> Void
     let onHover: (Bool) -> Void
+    @State private var copied = false
+
+    private var hint: String {
+        copied ? "복사했어요" : (inference.suggestions.isEmpty ? "" : "누르면 복사돼요")
+    }
 
     var body: some View {
-        if let r = model.inference {
-            VStack(alignment: .leading, spacing: 6) {
+        let r = inference
+        VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text(kindLabel[r.kind] ?? "Pointer")
                         .font(.system(size: 10, weight: .semibold))
@@ -114,7 +113,7 @@ struct BubbleView: View {
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(s, forType: .string)
-                        model.hint = "복사했어요"
+                        copied = true
                     } label: {
                         Text(s).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).padding(.vertical, 5)
@@ -122,8 +121,8 @@ struct BubbleView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if !model.hint.isEmpty {
-                    Text(model.hint).font(.system(size: 11)).opacity(0.55)
+                if !hint.isEmpty {
+                    Text(hint).font(.system(size: 11)).opacity(0.55)
                 }
             }
             .foregroundColor(.white)
@@ -131,7 +130,6 @@ struct BubbleView: View {
             .frame(minWidth: 180, maxWidth: 300, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.11, blue: 0.14)))
             .onHover(perform: onHover)
-        }
     }
 }
 

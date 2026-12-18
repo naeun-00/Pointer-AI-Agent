@@ -21,6 +21,8 @@ final class Tracker {
     private(set) var running = false
     /// Last error from the server, shown in the menu.
     private(set) var lastError: String?
+    /// What happened on the last request, shown in the menu to make behavior visible.
+    private(set) var lastResult: String?
     var onStatusChange: (() -> Void)?
 
     init(settings: Settings, overlay: Overlay) {
@@ -149,6 +151,10 @@ final class Tracker {
             do {
                 let r = try await client.infer(body)
                 self.lastError = nil
+                let f = DateFormatter()
+                f.timeStyle = .short
+                self.lastResult = "\(f.string(from: Date())) " +
+                    (r.show ? "말풍선: \(r.title)" : "지금은 띄울 내용이 없다고 판단했어요")
                 if r.show, self.running {
                     self.lastShown = Date()
                     self.overlay.show(r, at: NSEvent.mouseLocation)
