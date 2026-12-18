@@ -154,11 +154,11 @@ private let ink = hex(0x1E2124)
 private let ink2 = hex(0x464C53)
 private let ink3 = hex(0x6D7882)
 
-/// Type sizes (KRDS scale; nothing in the bubble is smaller than 14pt).
+/// Type sizes (KRDS scale; nothing in the bubble is smaller than 12pt).
 private enum Type {
-    static let title: CGFloat = 15  // bold
-    static let body: CGFloat = 14
-    static let small: CGFloat = 14  // the minimum
+    static let title: CGFloat = 14  // bold
+    static let body: CGFloat = 13
+    static let small: CGFloat = 12  // the minimum
 }
 
 /// Spacing on KRDS's 4pt scale.
@@ -172,7 +172,7 @@ private enum Space {
 /// rounded corners, a faint edge and a light shadow instead of a dark outline.
 private enum Field {
     static let radius: CGFloat = 12
-    static let font: CGFloat = 14
+    static let font: CGFloat = 13
     static let surface = Color.white
     static let placeholder = hex(0x8A949E)
     static let text = hex(0x1E2124)
