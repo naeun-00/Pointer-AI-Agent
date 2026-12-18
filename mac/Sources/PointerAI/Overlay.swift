@@ -119,20 +119,18 @@ private func hex(_ v: UInt32) -> Color {
     Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
 }
 
-/// KRDS text input, small size, light theme: 40pt tall, rounded corners, 15pt text, 16pt side padding,
-/// a 1pt border that turns 2pt in the active color while focused, and an error color for failures.
 /// Text colors on the white bubble (KRDS gray scale).
 private let ink = hex(0x1E2124)
 private let ink2 = hex(0x464C53)
 private let ink3 = hex(0x6D7882)
 
+/// The question composer. It keeps KRDS's text-input rules (a visible label, placeholder only as an
+/// example, a visible focus state, an error message under the field) in a softer card style:
+/// rounded corners, a faint edge and a light shadow instead of a dark outline.
 private enum Field {
-    static let height: CGFloat = 40
-    static let radius: CGFloat = 12 // rounder than KRDS small (6) to match the bubble
-    static let font: CGFloat = 15
-    static let padding: CGFloat = 16
+    static let radius: CGFloat = 16
+    static let font: CGFloat = 14
     static let surface = Color.white
-    static let border = hex(0x58616A)      // KRDS border, ≥ 3:1 against white
     static let placeholder = hex(0x8A949E)
     static let text = hex(0x1E2124)
     static let error = hex(0xDE3412)       // KRDS danger
@@ -226,10 +224,9 @@ struct BubbleView: View {
             conversation
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
-            separator
             // Question
             questionField
-                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
+                .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 14)
         }
         .foregroundColor(ink)
         .frame(width: 320, alignment: .leading)
@@ -289,49 +286,61 @@ struct BubbleView: View {
 
     /// KRDS text input: visible label, the field with a send button, and an error line below when sending fails.
     private var questionField: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("더 궁금한 점이 있나요?")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(ink)
+                .foregroundColor(ink2)
                 .onTapGesture { focused = true } // clicking the label focuses the field
-            HStack(spacing: 4) {
+            // A soft card: the question on top, the send button tucked in the bottom-right corner.
+            VStack(alignment: .leading, spacing: 6) {
                 TextField("", text: $question,
-                          prompt: Text("예: 더 쉽게 설명해 줘").foregroundColor(Field.placeholder))
+                          prompt: Text("예: 더 쉽게 설명해 줘").foregroundColor(Field.placeholder),
+                          axis: .vertical)
+                    .lineLimit(1...4)
                     .textFieldStyle(.plain)
                     .font(.system(size: Field.font))
+                    .lineSpacing(bodyLineGap(Field.font))
                     .foregroundColor(Field.text)
                     .focused($focused)
                     .onChange(of: focused) { f in if f { onEngage() } }
                     .disabled(pending != nil)
                     .onSubmit(send)
                     .onChange(of: question) { q in
+                        // Return sends; the vertical field would otherwise keep the newline.
+                        if q.hasSuffix("\n") { question = String(q.dropLast()); send(); return }
                         if q.count > Field.maxLength { question = String(q.prefix(Field.maxLength)) }
                         if errorText != nil { errorText = nil }
                     }
                     .accessibilityLabel("Pointer AI에게 더 물어보기")
-                Button(action: send) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(canSend ? .white : ink3)
-                        .frame(width: 28, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(canSend ? accent : Color.black.opacity(0.06)))
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
+                HStack {
+                    Spacer()
+                    Button(action: send) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(canSend ? .white : ink3)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(canSend ? ink : Color.black.opacity(0.06)))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityLabel("보내기")
+                    .animation(.easeOut(duration: 0.15), value: canSend)
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .accessibilityLabel("보내기")
             }
-            .padding(.leading, Field.padding).padding(.trailing, 2)
-            .frame(height: Field.height)
+            .padding(.leading, 14).padding(.trailing, 6).padding(.top, 12).padding(.bottom, 6)
             .background(RoundedRectangle(cornerRadius: Field.radius, style: .continuous).fill(Field.surface))
             .overlay(
                 RoundedRectangle(cornerRadius: Field.radius, style: .continuous)
-                    .strokeBorder(errorText != nil ? Field.error : (focused ? accent : Field.border),
-                                  lineWidth: focused || errorText != nil ? 2 : 1)
+                    .strokeBorder(errorText != nil ? Field.error
+                                  : (focused ? accent.opacity(0.55) : Color.black.opacity(0.07)),
+                                  lineWidth: errorText != nil || focused ? 1.5 : 1)
             )
+            .shadow(color: hex(0x5B7BB0).opacity(0.12), radius: 10, y: 4)
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
+            .animation(.easeOut(duration: 0.15), value: focused)
             if let e = errorText {
                 Text(e).font(.system(size: 12)).lineSpacing(bodyLineGap(12)).foregroundColor(Field.error)
                     .fixedSize(horizontal: false, vertical: true)
