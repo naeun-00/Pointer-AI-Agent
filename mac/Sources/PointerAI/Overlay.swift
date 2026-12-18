@@ -345,12 +345,8 @@ struct BubbleView: View {
     @ViewBuilder private var content: some View {
             let r = inference
             VStack(alignment: .leading, spacing: Space.item) {
-            Text(r.body)
-                .font(.system(size: Type.body))
-                .lineSpacing(bodyLineGap(Type.body))
-                .foregroundColor(ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled) // drag to select part or all of it, then ⌘C
+            SelectableText(r.body, size: Type.body, color: NSColor(ink))
+                .frame(maxWidth: .infinity, alignment: .leading) // drag to select, then ⌘C or right-click 복사
             // Actions under the text, like a chat reply: copy everything in the bubble.
             Button(action: copyAll) {
                 Image(systemName: copiedAll ? "checkmark" : "doc.on.doc")
@@ -406,32 +402,53 @@ struct BubbleView: View {
     /// Earlier questions and answers in this bubble.
     @ViewBuilder private var conversation: some View {
         if !turns.isEmpty || pending != nil {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 16) {
                 // The last three exchanges; older ones still go to the server as context.
                 ForEach(Array(turns.suffix(3).enumerated()), id: \.offset) { _, t in
-                    turn(question: t.question, answer: Text(t.answer))
+                    turn(question: t.question, answer: t.answer)
                 }
                 if let q = pending {
-                    turn(question: q, answer: Text("답변을 쓰고 있어요…").foregroundColor(ink3))
+                    turn(question: q, answer: nil)
                 }
             }
             .padding(.top, 8)
         }
     }
 
-    private func turn(question: String, answer: Text) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(question)
-                .font(.system(size: Type.small, weight: .semibold))
-                .lineSpacing(bodyLineGap(Type.small))
-                .foregroundColor(ink2)
-            answer
-                .font(.system(size: Type.body))
-                .lineSpacing(bodyLineGap(Type.body))
-                .foregroundColor(ink)
-                .textSelection(.enabled)
+    /// One exchange, laid out like a chat so it is clear who is speaking:
+    /// the user's question on the right in a tinted bubble, Pointer AI's answer on the left
+    /// under its own name, with a divider line in between exchanges.
+    private func turn(question: String, answer: String?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // The user
+            VStack(alignment: .trailing, spacing: 4) {
+                Text("나")
+                    .font(.system(size: Type.small, weight: .semibold))
+                    .foregroundColor(ink3)
+                SelectableText(question, size: Type.body, color: NSColor(ink))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(UnevenBubble(tail: .trailing).fill(accent.opacity(0.10)))
+            }
+            .padding(.leading, 32)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            // Pointer AI
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle().fill(accent).frame(width: 8, height: 8)
+                    Text("Pointer AI")
+                        .font(.system(size: Type.small, weight: .semibold))
+                        .foregroundColor(accent)
+                }
+                if let answer {
+                    SelectableText(answer, size: Type.body, color: NSColor(ink))
+                } else {
+                    Text("답변을 쓰고 있어요…").font(.system(size: Type.body)).foregroundColor(ink3)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 12)
+        .overlay(alignment: .top) { Rectangle().fill(Color.black.opacity(0.06)).frame(height: 1) }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -537,6 +554,103 @@ struct BubbleView: View {
             pending = nil
             focused = true
         }
+    }
+}
+
+/// Read-only text that can be selected by dragging (part or all of it) and copied with ⌘C or the
+/// right-click menu. SwiftUI's `.textSelection` was unreliable in this non-activating panel, so this
+/// uses an AppKit text view, which also takes the first click and becomes first responder for ⌘C.
+private struct SelectableText: NSViewRepresentable {
+    let text: String
+    let size: CGFloat
+    let color: NSColor
+    init(_ text: String, size: CGFloat, color: NSColor) { self.text = text; self.size = size; self.color = color }
+
+    final class TextView: NSTextView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            window?.makeKey()
+            window?.makeFirstResponder(self)
+            super.mouseDown(with: event)
+        }
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let m = NSMenu()
+            let copy = NSMenuItem(title: "복사", action: #selector(copy(_:)), keyEquivalent: "c")
+            copy.isEnabled = selectedRange().length > 0
+            m.addItem(copy)
+            m.addItem(NSMenuItem(title: "모두 선택", action: #selector(selectAll(_:)), keyEquivalent: "a"))
+            return m
+        }
+        // Losing focus clears the highlight, like other apps.
+        override func resignFirstResponder() -> Bool {
+            setSelectedRange(NSRange(location: selectedRange().location, length: 0))
+            return super.resignFirstResponder()
+        }
+    }
+
+    private var attributed: NSAttributedString {
+        let font = NSFont.systemFont(ofSize: size)
+        let style = NSMutableParagraphStyle()
+        let line = (size * 1.5).rounded() // 150% line height
+        style.minimumLineHeight = line
+        style.maximumLineHeight = line
+        return NSAttributedString(string: text, attributes: [
+            .font: font, .foregroundColor: color, .paragraphStyle: style,
+        ])
+    }
+
+    func makeNSView(context: Context) -> TextView {
+        let v = TextView(frame: .zero)
+        v.isEditable = false
+        v.isSelectable = true
+        v.drawsBackground = false
+        v.isRichText = false
+        v.textContainerInset = .zero
+        v.textContainer?.lineFragmentPadding = 0
+        v.textContainer?.widthTracksTextView = true
+        v.isVerticallyResizable = false
+        v.isHorizontallyResizable = false
+        v.selectedTextAttributes = [.backgroundColor: NSColor(red: 0.43, green: 0.37, blue: 0.99, alpha: 0.22)]
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        v.textStorage?.setAttributedString(attributed)
+        return v
+    }
+
+    func updateNSView(_ v: TextView, context: Context) {
+        if v.string != text { v.textStorage?.setAttributedString(attributed) }
+    }
+
+    @available(macOS 13.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView v: TextView, context: Context) -> CGSize? {
+        guard let lm = v.layoutManager, let tc = v.textContainer else { return nil }
+        let width = proposal.width ?? 10_000
+        tc.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        let used = lm.usedRect(for: tc)
+        let w = min(width, ceil(used.width)) // short text hugs its words (the question bubble)
+        return CGSize(width: max(1, w), height: ceil(used.height))
+    }
+}
+
+/// A rounded bubble with one smaller corner on the speaker's side, like a chat message.
+private struct UnevenBubble: Shape {
+    enum Side { case leading, trailing }
+    let tail: Side
+    func path(in r: CGRect) -> Path {
+        let big: CGFloat = 12, small: CGFloat = 4
+        let tl = big, tr = tail == .trailing ? small : big, bl = big, br = big
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + tl, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - tr, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + tr), control: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - br))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - br, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + bl, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - bl), control: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + tl))
+        p.addQuadCurve(to: CGPoint(x: r.minX + tl, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+        p.closeSubpath()
+        return p
     }
 }
 
