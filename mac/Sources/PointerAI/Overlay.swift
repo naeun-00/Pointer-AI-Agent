@@ -213,6 +213,12 @@ struct BubbleView: View {
     let onEngage: () -> Void
     let onResize: (CGSize) -> Void
     @State private var copied = false
+    /// The card's size, changed by dragging its right edge, bottom edge or corner.
+    /// The width is remembered for the next bubble; a nil height fits the content.
+    @AppStorage("bubbleWidth") private var cardWidth: Double = 280
+    @State private var cardHeight: CGFloat?
+    @State private var dragStart: CGSize?
+    @State private var measuredHeight: CGFloat = 0
     @State private var copiedAll = false
     @State private var turns: [AskRequest.Turn] = []
     @State private var question = ""
@@ -252,7 +258,92 @@ struct BubbleView: View {
             .padding(.leading, Space.side).padding(.trailing, 8).padding(.vertical, 8)
             .background(WindowDragArea()) // grab the header to move the bubble
             separator
-            // Content: the nudge, its suggestions and any follow-up answers
+            contentSection
+            // Question
+            questionField
+                .padding(.horizontal, Space.side).padding(.bottom, 16)
+        }
+        .foregroundColor(ink)
+        .frame(width: CGFloat(cardWidth), height: cardHeight, alignment: .topLeading)
+        .background(GeometryReader { g in Color.clear.onAppear { measuredHeight = g.size.height }
+            .onChange(of: g.size.height) { measuredHeight = $0 } })
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white)
+        )
+        // A faint hairline so the dark edge still reads on dark windows, and a soft, wide shadow
+        // (a tight contact shadow plus a large diffuse one) like a floating popover.
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+        .overlay(resizeHandles)
+        .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
+        .shadow(color: .black.opacity(0.14), radius: 18, y: 10)
+        .padding(Self.shadowMargin)
+        .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
+        .onPreferenceChange(SizeKey.self, perform: onResize)
+    }
+
+    // MARK: Resizing
+
+    static let minWidth: CGFloat = 240, maxWidth: CGFloat = 640
+    static let minHeight: CGFloat = 180
+    static var maxHeight: CGFloat { (NSScreen.main?.visibleFrame.height ?? 900) * 0.8 - 2 * shadowMargin }
+
+    /// The text part of the bubble. Once the user sets a height, it scrolls inside it.
+    @ViewBuilder private var contentSection: some View {
+        if cardHeight != nil {
+            ScrollView(.vertical, showsIndicators: true) { content }
+                .frame(maxHeight: .infinity)
+        } else {
+            content
+        }
+    }
+
+    /// Thin grab strips on the right and bottom edges and a grip in the bottom-right corner.
+    /// The top-left corner stays put. Double-click the grip to go back to the size that fits.
+    private var resizeHandles: some View {
+        ZStack(alignment: .bottomTrailing) {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Color.clear.frame(width: 6).contentShape(Rectangle())
+                    .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+                    .gesture(resizeDrag(width: true, height: false))
+            }
+            .padding(.vertical, 16)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Color.clear.frame(height: 6).contentShape(Rectangle())
+                    .onHover { $0 ? NSCursor.resizeUpDown.push() : NSCursor.pop() }
+                    .gesture(resizeDrag(width: false, height: true))
+            }
+            .padding(.horizontal, 16)
+            ResizeGrip()
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { cardWidth = 280; cardHeight = nil }
+                .gesture(resizeDrag(width: true, height: true))
+                .help("드래그해서 크기 조절 · 두 번 눌러 원래 크기로")
+                .accessibilityLabel("말풍선 크기 조절")
+        }
+    }
+
+    private func resizeDrag(width: Bool, height: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { v in
+                let start = dragStart ?? CGSize(width: CGFloat(cardWidth), height: cardHeight ?? measuredHeight)
+                if dragStart == nil { dragStart = start }
+                if width {
+                    cardWidth = Double(min(Self.maxWidth, max(Self.minWidth, start.width + v.translation.width)))
+                }
+                if height {
+                    cardHeight = min(Self.maxHeight, max(Self.minHeight, start.height + v.translation.height))
+                }
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+
+    /// The nudge, its suggestions and any follow-up answers.
+    @ViewBuilder private var content: some View {
+            let r = inference
             VStack(alignment: .leading, spacing: Space.item) {
             Text(r.body)
                 .font(.system(size: Type.body))
@@ -271,7 +362,7 @@ struct BubbleView: View {
             .foregroundColor(ink3)
             .help(copiedAll ? "복사했어요" : "전체 복사")
             .accessibilityLabel(copiedAll ? "복사했어요" : "전체 복사")
-            .padding(.leading, -7).padding(.vertical, -4)
+            .padding(.leading, -7).padding(.top, 1).padding(.bottom, -4) // 1.5× the gap above it
             ForEach(r.suggestions, id: \.self) { s in
                 Button {
                     NSPasteboard.general.clearContents()
@@ -290,24 +381,7 @@ struct BubbleView: View {
             conversation
             }
             .padding(.horizontal, Space.side).padding(.top, 14).padding(.bottom, 14)
-            // Question
-            questionField
-                .padding(.horizontal, Space.side).padding(.bottom, 16)
-        }
-        .foregroundColor(ink)
-        .frame(width: 280, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white)
-        )
-        // A faint hairline so the dark edge still reads on dark windows, and a soft, wide shadow
-        // (a tight contact shadow plus a large diffuse one) like a floating popover.
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
-        .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
-        .shadow(color: .black.opacity(0.14), radius: 18, y: 10)
-        .padding(Self.shadowMargin)
-        .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
-        .onPreferenceChange(SizeKey.self, perform: onResize)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// An icon button in the header: same size and baseline as its neighbours, 32pt hit area.
@@ -462,6 +536,20 @@ struct BubbleView: View {
             }
             pending = nil
             focused = true
+        }
+    }
+}
+
+/// Two short diagonal lines in the bottom-right corner, like a window's resize grip.
+private struct ResizeGrip: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var p = Path()
+            for d in [5.0, 9.0] {
+                p.move(to: CGPoint(x: size.width - 4, y: size.height - 4 - d))
+                p.addLine(to: CGPoint(x: size.width - 4 - d, y: size.height - 4))
+            }
+            ctx.stroke(p, with: .color(Color.black.opacity(0.28)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
         }
     }
 }
