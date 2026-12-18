@@ -1,5 +1,6 @@
 #if canImport(AppKit)
 import AppKit
+import Combine
 import SwiftUI
 
 /// Menu bar app: the status item is the on/off toggle (also ⌥⇧P).
@@ -11,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotKey: HotKey?
     private var settingsWindow: NSWindow?
     private var trustTimer: Timer?
+    private lazy var togglePanel = TogglePanel(settings: settings)
+    private var enabledSub: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -19,7 +22,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         hotKey = HotKey { [weak self] in self?.toggle() }
         tracker.onStatusChange = { [weak self] in self?.refreshIcon() }
+        togglePanel.show()
         if settings.token.isEmpty { openSettings() }
+        // The on-screen toggle, the menu and ⌥⇧P all flip `settings.enabled`.
+        enabledSub = settings.$enabled.dropFirst().removeDuplicates().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.apply() }
         apply()
     }
 
@@ -34,7 +41,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func toggle() {
         settings.enabled.toggle()
-        apply()
     }
 
     private func apply() {
