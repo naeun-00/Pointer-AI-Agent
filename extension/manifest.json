@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Pointer AI",
+  "version": "0.1.0",
+  "description": "커서가 곧 AI와의 접점. 토글을 켜면 커서 움직임으로 지금 무엇을 탐색하는지 파악하고 커서 옆에서 조용히 도와줘요.",
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_popup": "popup/popup.html", "default_title": "Pointer AI" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["http://localhost:8787/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content/privacy.js", "content/signals.js", "content/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "toggle-pointer": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Pointer AI 켜기/끄기"
+    }
+  }
+}
