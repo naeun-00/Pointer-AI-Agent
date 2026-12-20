@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <strong>Pointer AI</strong>
+      <label class="switch" title="Alt+Shift+P">
+        <input id="enabled" type="checkbox" />
+        <span class="track"><span class="knob"></span></span>
+      </label>
+    </header>
+    <p id="state" class="muted"></p>
+
+    <details id="settings">
+      <summary>설정</summary>
+      <label>서버 주소<input id="serverUrl" type="url" placeholder="https://pointer.example.com" /></label>
+      <label>접속 토큰<input id="clientToken" type="password" autocomplete="off" /></label>
+      <label class="row"><input id="showPill" type="checkbox" /> 웹페이지에 켜기/끄기 버튼 보이기</label>
+      <label>제외할 사이트 (한 줄에 하나)<textarea id="excludedHosts" rows="3" placeholder="mail.google.com&#10;bank.example.com"></textarea></label>
+      <button id="save">저장</button>
+      <span id="saved" class="muted"></span>
+    </details>
+
+    <p class="muted small">켜져 있을 때만 커서 움직임을 살펴요. 비밀번호, 카드번호 같은 입력칸은 읽지 않고, 이메일과 전화번호는 가린 뒤 보내요.</p>
+    <script src="popup.js"></script>
+  </body>
+</html>
