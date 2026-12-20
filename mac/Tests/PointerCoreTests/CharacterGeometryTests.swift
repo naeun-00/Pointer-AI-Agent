@@ -49,6 +49,10 @@ final class CharacterGeometryTests: XCTestCase {
         }
         XCTAssertGreaterThan(ys.max()!, p[0].cy + p[0].h / 2)
         XCTAssertEqual(p[0].angle, -p[1].angle, accuracy: 1e-9)
+        // Vertically centered in the white at their position.
+        let u = (p[0].cx - CharacterGeometry.visor.cx) / CharacterGeometry.visor.halfWidth
+        XCTAssertEqual(p[0].cy, (edge(p[0].cx, top: true) + edge(p[0].cx, top: false)) / 2, accuracy: 1.5)
+        XCTAssertEqual(p[0].cy, CharacterGeometry.visorMidY(at: u), accuracy: 1e-9)
         XCTAssertGreaterThan(p[0].angle, 0)
     }
 

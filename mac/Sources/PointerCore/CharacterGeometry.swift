@@ -75,6 +75,14 @@ public enum CharacterGeometry {
     /// with softly rounded ends (as if the lens wraps the round body).
     public static let visor = (cx: 111.0, halfWidth: 45.0, top: 25.0, bow: 4.0, baseY: 73.0, exponent: 2.4)
     /// Height of the goggle's middle, between its top and bottom edges at the center.
+    /// Halfway between the goggle's top and bottom edges at `u` (−1…1 across its width),
+    /// so the pupils sit in the vertical middle of the white where they are.
+    public static func visorMidY(at u: Double) -> Double {
+        let v = visor
+        let k = pow(max(0, 1 - pow(abs(u), v.exponent)), 1 / v.exponent)
+        let top = v.baseY - v.top * k, bottom = v.baseY + v.bow * (1 - u * u)
+        return (top + bottom) / 2
+    }
     public static var visorMidY: Double { visor.baseY - visor.top / 2 + visor.bow / 2 }
 
     /// Closed outline of the goggle. The raw dome has two sharp corners where the round top
@@ -130,7 +138,7 @@ public enum CharacterGeometry {
     /// The two pupils: rounded on every side (superellipses), close together under the dome,
     /// each tipped very slightly with the lens (center, size, roundness, tilt in radians).
     public static let pupils: [(cx: Double, cy: Double, w: Double, h: Double, n: Double, angle: Double)] = [-1.0, 1.0].map { side in
-        (cx: visor.cx + 0.4 * side * visor.halfWidth, cy: 68.0, w: 20.0, h: 14.0, n: 3.0, angle: -side * 0.06)
+        (cx: visor.cx + 0.4 * side * visor.halfWidth, cy: visorMidY(at: 0.4), w: 20.0, h: 14.0, n: 3.0, angle: -side * 0.06)
     }
 
     /// Outline points of one pupil.
